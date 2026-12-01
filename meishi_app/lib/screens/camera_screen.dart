@@ -1,5 +1,8 @@
 import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
+
+import '../guide_crop.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 /// 名刺サイズの枠つきカメラ。撮影した写真(XFile)を返す。
@@ -79,13 +82,22 @@ class _CameraScreenState extends State<CameraScreen>
     super.dispose();
   }
 
+  Size? _screenSize; // 直近に描画した画面サイズ（切り抜きの座標計算に使う）
+
   Future<void> _shoot() async {
     final c = _ctrl;
     if (c == null || _shooting || c.value.isTakingPicture) return;
     setState(() => _shooting = true);
     try {
       final f = await c.takePicture();
-      if (mounted) Navigator.pop(context, f);
+      XFile out = f;
+      final size = _screenSize;
+      if (size != null) {
+        // 枠の外（机や周りの文字）を、認識・保存の対象から外す
+        final cropped = await cropToGuide(f.path, _guideRect(size), size);
+        if (cropped != null) out = XFile(cropped);
+      }
+      if (mounted) Navigator.pop(context, out);
     } catch (_) {
       if (mounted) setState(() => _shooting = false);
     }
@@ -129,6 +141,7 @@ class _CameraScreenState extends State<CameraScreen>
           : LayoutBuilder(
               builder: (context, box) {
                 final size = Size(box.maxWidth, box.maxHeight);
+                _screenSize = size;
                 final ps = c.value.previewSize!; // 横向きの値なので、縦長に入れ替える
                 return Stack(
                   fit: StackFit.expand,
