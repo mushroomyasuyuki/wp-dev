@@ -18,7 +18,7 @@ class RequirementsScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const Text('曜日ごとに、各区分に何人必要かを決めます。', style: TextStyle(fontSize: 13, color: C.muted)),
+            Text(d.store?.closedOnHolidays == true ? '曜日ごとに、各区分に何人必要かを決めます。祝日は休みなので、枠を作りません。' : '曜日ごとに、各区分に何人必要かを決めます。', style: const TextStyle(fontSize: 13, color: C.muted)),
             const SizedBox(height: 12),
             for (var wd = 1; wd <= 7; wd++)
               Padding(

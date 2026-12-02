@@ -20,6 +20,18 @@ extension UnsubmittedPolicyLabel on UnsubmittedPolicy {
 
 enum PeriodStatus { collecting, draft, published }
 
+/// 日曜・祝日に働いた分の給与の扱い（設計書 §21.4、§20.3 の 6-24）。
+/// none：通常どおり（割増なし）／extra：店独自の休日手当（率を指定）／legal：法定休日として35%。
+enum HolidayPay { none, extra, legal }
+
+extension HolidayPayLabel on HolidayPay {
+  String get label => switch (this) {
+        HolidayPay.none => '通常どおり（割増なし）',
+        HolidayPay.extra => '休日手当として割増する（率を決める）',
+        HolidayPay.legal => '法定休日として扱う（35%）',
+      };
+}
+
 /// 文字列の長さを制限して、前後の空白を取り除く（入力の検証）。
 String cleanText(String s, {int max = 30}) {
   final t = s.replaceAll(RegExp(r'[\u0000-\u001F\u007F]'), '').trim();
@@ -75,6 +87,9 @@ class Store {
     required this.closedWeekdays,
     required this.openMin,
     required this.closeMin,
+    this.closedOnHolidays = false,
+    this.holidayPay = HolidayPay.none,
+    this.holidayExtraPercent = 25,
   });
 
   String name;
@@ -82,6 +97,9 @@ class Store {
   Set<int> closedWeekdays; // DateTime.weekday（1=月 … 7=日）
   int openMin;
   int closeMin;
+  bool closedOnHolidays; // 祝日は休む（シフトの枠を作らない）
+  HolidayPay holidayPay; // 日曜・祝日に働いた分の給与の扱い
+  int holidayExtraPercent; // holidayPay が extra のときの割増率（%）
 
   Map<String, dynamic> toJson() => {
         'name': name,
@@ -89,6 +107,9 @@ class Store {
         'closed': closedWeekdays.toList()..sort(),
         'open': openMin,
         'close': closeMin,
+        'closedOnHolidays': closedOnHolidays,
+        'holidayPay': holidayPay.name,
+        'holidayExtraPercent': holidayExtraPercent,
       };
 
   factory Store.fromJson(Map<String, dynamic> j) => Store(
@@ -97,6 +118,10 @@ class Store {
         closedWeekdays: ((j['closed'] as List?) ?? const []).cast<int>().toSet(),
         openMin: j['open'] as int,
         closeMin: j['close'] as int,
+        // 古い版のデータにはない項目は、既定値で補う。
+        closedOnHolidays: (j['closedOnHolidays'] as bool?) ?? false,
+        holidayPay: HolidayPay.values.asNameMap()[j['holidayPay']] ?? HolidayPay.none,
+        holidayExtraPercent: ((j['holidayExtraPercent'] as int?) ?? 25).clamp(0, 100),
       );
 }
 

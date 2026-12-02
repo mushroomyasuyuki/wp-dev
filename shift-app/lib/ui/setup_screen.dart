@@ -4,6 +4,7 @@ import '../models.dart';
 import '../rules.dart';
 import '../templates.dart';
 import 'common.dart';
+import 'holiday_settings.dart';
 import 'shift_type_editor.dart';
 
 /// 初期設定アンケート（設計書 §20 の STEP 1〜3 をまとめたもの）。
@@ -145,6 +146,8 @@ class _SetupScreenState extends State<SetupScreen> {
             ),
         ],
       ),
+      const SizedBox(height: 12),
+      HolidayClosedSwitch(store: store, onChanged: () => setState(() {})),
       const SizedBox(height: 16),
       const SectionLabel('営業時間'),
       Row(

@@ -32,6 +32,7 @@ void main() {
     await tester.tap(find.text('次へ'));
     await tester.pumpAndSettle();
     expect(find.text('営業時間と休みを教えてください'), findsOneWidget);
+    expect(find.text('祝日は休む'), findsOneWidget);
     await tester.tap(find.text('次へ'));
     await tester.pumpAndSettle();
     expect(find.text('勤務の時間帯と休憩'), findsOneWidget);
@@ -93,6 +94,25 @@ void main() {
     await back();
     await back();
     await open(const SettingsScreen());
+    // 「祝日は休む」と、休日出勤の扱いを切り替えても、エラーにならない。
+    final listFinder = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.text('祝日は休む'), 200, scrollable: listFinder);
+    await tester.tap(find.text('祝日は休む'));
+    await tester.pumpAndSettle();
+    expect(state.data.store!.closedOnHolidays, isTrue);
+    for (final (label, expected) in [
+      ('法定休日として扱う（35%）', HolidayPay.legal),
+      ('休日手当として割増する（率を決める）', HolidayPay.extra),
+    ]) {
+      await tester.scrollUntilVisible(find.text(label), 200, scrollable: listFinder);
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(state.data.store!.holidayPay, expected);
+    }
+    expect(find.text('25%'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await back();
   });
 }

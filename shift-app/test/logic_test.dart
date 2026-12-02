@@ -256,4 +256,144 @@ void main() {
       expect(n, inInclusiveRange(16, 18));
     });
   });
+
+  group('祝日休み', () {
+    test('祝日は休むを入れると、祝日が休業日になり、枠も割当もできない', () {
+      final (d, p) = sample(staffCount: 10);
+      // 2027年1月：1/1（元日）と1/11（成人の日）は金曜・月曜。
+      expect(isClosed(d, p, 1), isFalse);
+      expect(isClosed(d, p, 11), isFalse);
+      d.store!.closedOnHolidays = true;
+      expect(isClosed(d, p, 1), isTrue);
+      expect(isClosed(d, p, 11), isTrue);
+      expect(isClosed(d, p, 4), isFalse); // 平日
+      final r = generateSchedule(d, p);
+      expect(r.assignments.where((a) => a.day == 1 || a.day == 11), isEmpty);
+      expect(r.shortages.where((s) => s.day == 1 || s.day == 11), isEmpty);
+      checkHardConstraints(d, p, r.assignments);
+    });
+
+    test('日曜を定休日にすると、日曜に割当ができない', () {
+      final (d, p) = sample(staffCount: 10);
+      d.store!.closedWeekdays = {7};
+      final r = generateSchedule(d, p);
+      expect(r.assignments.where((a) => p.date(a.day).weekday == 7), isEmpty);
+    });
+
+    test('設定を変えると、確定前の月の割当だけ取り除かれる', () {
+      final (d, p) = sample(staffCount: 10);
+      p.assignments = generateSchedule(d, p).assignments;
+      expect(p.assignments.any((a) => a.day == 11), isTrue);
+      d.store!.closedOnHolidays = true;
+      pruneClosedDayAssignments(d);
+      expect(p.assignments.any((a) => a.day == 11), isFalse);
+
+      // 確定済みの月は変えない。
+      final (d2, p2) = sample(staffCount: 10);
+      p2.assignments = generateSchedule(d2, p2).assignments;
+      p2.status = PeriodStatus.published;
+      final before = p2.assignments.length;
+      d2.store!.closedOnHolidays = true;
+      pruneClosedDayAssignments(d2);
+      expect(p2.assignments.length, before);
+    });
+  });
+
+  group('給与：日曜・祝日の休日出勤の扱い', () {
+    Store store(HolidayPay m, {int extra = 25}) => Store(
+          name: 'x', industry: '飲食', closedWeekdays: {}, openMin: 0, closeMin: 0, holidayPay: m, holidayExtraPercent: extra);
+    final sat = DateTime(2027, 1, 2); // 土曜
+    final sun = DateTime(2027, 1, 3); // 日曜
+    final hol = DateTime(2027, 1, 11); // 成人の日（月曜）
+    final wkd = DateTime(2027, 1, 4); // 平日
+
+    test('通常どおり：どの日も割増なし', () {
+      for (final d in [sat, sun, hol, wkd]) {
+        expect(holidayPremiumPercent(store(HolidayPay.none), d), 0);
+      }
+    });
+    test('休日手当：日曜と祝日だけ、設定した率（土曜・平日は0）', () {
+      final s = store(HolidayPay.extra, extra: 30);
+      expect(holidayPremiumPercent(s, sun), 30);
+      expect(holidayPremiumPercent(s, hol), 30);
+      expect(holidayPremiumPercent(s, sat), 0);
+      expect(holidayPremiumPercent(s, wkd), 0);
+    });
+    test('法定休日として扱う：日曜と祝日は35%', () {
+      final s = store(HolidayPay.legal);
+      expect(holidayPremiumPercent(s, sun), 35);
+      expect(holidayPremiumPercent(s, hol), 35);
+      expect(holidayPremiumPercent(s, sat), 0);
+    });
+    test('日の区分：祝日は曜日より優先する', () {
+      expect(dayKind(hol), DayKind.holiday);
+      expect(dayKind(sun), DayKind.sunday);
+      expect(dayKind(sat), DayKind.saturday);
+      expect(dayKind(wkd), DayKind.weekday);
+      expect(dayKindLabel(dayKind(hol)), '祝日');
+    });
+    test('CSVに、日の区分・祝日名・休日出勤・割増率が出る', () {
+      final (d, p) = sample(staffCount: 10);
+      d.store!.holidayPay = HolidayPay.legal;
+      p.assignments = [
+        Assignment(day: 3, shiftTypeId: d.shiftTypes.first.id, staffId: d.staff[0].id), // 日曜
+        Assignment(day: 11, shiftTypeId: d.shiftTypes.first.id, staffId: d.staff[0].id), // 祝日
+        Assignment(day: 4, shiftTypeId: d.shiftTypes.first.id, staffId: d.staff[0].id), // 平日
+      ];
+      final lines = buildCsv(d, p).split('\r\n').where((l) => l.isNotEmpty).toList();
+      expect(lines.first, contains('休日出勤'));
+      expect(lines.first, contains('休日割増率（%）'));
+      // 同じスタッフの中は日付順：1/3（日曜）→ 1/4（平日）→ 1/11（祝日）
+      expect(lines[1], contains('"2027/01/03"'));
+      expect(lines[1], contains('"日曜"'));
+      expect(lines[1], contains('"対象"'));
+      expect(lines[1], contains('"35"'));
+      expect(lines[2], contains('"2027/01/04"'));
+      expect(lines[2], contains('"平日"'));
+      expect(lines[2], contains('"対象外"'));
+      expect(lines[2], contains('"0"'));
+      expect(lines[3], contains('"2027/01/11"'));
+      expect(lines[3], contains('"祝日"'));
+      expect(lines[3], contains('"成人の日"'));
+      expect(lines[3], contains('"対象"'));
+      expect(lines[3], contains('"35"'));
+      d.store!.holidayPay = HolidayPay.none;
+      final none = buildCsv(d, p);
+      expect(none.contains('"対象"'), isFalse);
+    });
+  });
+
+  group('古い保存データの読み込み', () {
+    test('祝日・休日出勤の項目がないデータは、既定値で読める', () {
+      final old = {
+        'schema': 1,
+        'store': {'name': '古い店', 'industry': '飲食', 'closed': [3], 'open': 540, 'close': 1320},
+        'shiftTypes': [],
+        'staff': [],
+        'requirements': {},
+        'periods': [],
+        'nextId': 1,
+      };
+      final d = AppData.fromJson(old);
+      expect(d.store!.closedOnHolidays, isFalse);
+      expect(d.store!.holidayPay, HolidayPay.none);
+      expect(d.store!.holidayExtraPercent, 25);
+    });
+    test('新しい項目も保存して戻せる。不正な値は既定に戻る', () {
+      final (d, _) = sample(staffCount: 2);
+      d.store!.closedOnHolidays = true;
+      d.store!.holidayPay = HolidayPay.extra;
+      d.store!.holidayExtraPercent = 40;
+      final back = AppData.fromJson(jsonDecode(jsonEncode(d.toJson())) as Map<String, dynamic>);
+      expect(back.store!.closedOnHolidays, isTrue);
+      expect(back.store!.holidayPay, HolidayPay.extra);
+      expect(back.store!.holidayExtraPercent, 40);
+      final j = d.toJson();
+      (j['store'] as Map<String, dynamic>)['holidayPay'] = 'bogus';
+      (j['store'] as Map<String, dynamic>)['holidayExtraPercent'] = 9999;
+      final bad = AppData.fromJson(jsonDecode(jsonEncode(j)) as Map<String, dynamic>);
+      expect(bad.store!.holidayPay, HolidayPay.none);
+      expect(bad.store!.holidayExtraPercent, 100);
+    });
+  });
 }

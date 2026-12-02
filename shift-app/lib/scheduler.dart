@@ -10,6 +10,7 @@
 
 import 'dart:math';
 
+import 'holidays.dart';
 import 'models.dart';
 
 class Shortage {
@@ -43,8 +44,22 @@ Avail? effectiveAvail(Period p, String staffId, int day) {
   return p.availability[staffId]?[day] ?? Avail.maybe;
 }
 
-bool isClosed(AppData data, Period p, int day) =>
-    data.store?.closedWeekdays.contains(p.date(day).weekday) ?? false;
+/// 休業日か。定休日の曜日、または「祝日は休む」設定のときの祝日。
+bool isClosed(AppData data, Period p, int day) {
+  final s = data.store;
+  if (s == null) return false;
+  final date = p.date(day);
+  if (s.closedWeekdays.contains(date.weekday)) return true;
+  return s.closedOnHolidays && isHoliday(date);
+}
+
+/// 設定を変えたとき、休業日になった日の割当を、確定前の月から取り除く（確定済みの月は変えない）。
+void pruneClosedDayAssignments(AppData data) {
+  for (final p in data.periods) {
+    if (p.status == PeriodStatus.published) continue;
+    p.assignments.removeWhere((a) => isClosed(data, p, a.day));
+  }
+}
 
 /// 割当の状態を持ち、制約を判定する補助クラス。
 class _Board {
