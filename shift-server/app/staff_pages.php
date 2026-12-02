@@ -15,12 +15,25 @@ function findStaffByToken(string $token): ?array
     if (!isValidToken($token)) {
         return null;
     }
-    $st = db()->prepare('SELECT s.id, s.store_id, s.ext_id, s.name, st.name AS store_name
-                         FROM staff s JOIN stores st ON st.id = s.store_id
-                         WHERE s.token_hash = ? AND s.active = 1');
+    if (multiTenant()) {
+        $st = db()->prepare('SELECT s.id, s.store_id, s.ext_id, s.name, st.name AS store_name, st.org_id, o.status AS org_status, o.valid_until
+                             FROM staff s JOIN stores st ON st.id = s.store_id LEFT JOIN organizations o ON o.id = st.org_id
+                             WHERE s.token_hash = ? AND s.active = 1');
+    } else {
+        $st = db()->prepare('SELECT s.id, s.store_id, s.ext_id, s.name, st.name AS store_name
+                             FROM staff s JOIN stores st ON st.id = s.store_id
+                             WHERE s.token_hash = ? AND s.active = 1');
+    }
     $st->execute([hashToken($token)]);
     $row = $st->fetch();
-    return $row ?: null;
+    if (!$row) {
+        return null;
+    }
+    // 契約が止まっている組織のスタッフは、リンクがないときと同じ画面にする（理由は見せない）。
+    if (multiTenant() && !orgIsActive($row)) {
+        return null;
+    }
+    return $row;
 }
 
 function notFoundPage(): never

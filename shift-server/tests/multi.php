@@ -1,0 +1,199 @@
+<?php
+declare(strict_types=1);
+
+// 複数の組織を預かるモード（VPS用）の通しテスト。管理コマンドで組織を作り、本物のHTTPで、組織どうしが混ざらないことを確かめる。
+//   php tests/multi.php        （テスト用のDBが消される）
+
+$root = dirname(__DIR__);
+$dsn = getenv('SHIFT_TEST_DSN') ?: 'mysql:unix_socket=/tmp/claude-0/mdb/sock;dbname=shifttest;charset=utf8mb4';
+$user = getenv('SHIFT_TEST_USER') ?: 'shift';
+$pass = getenv('SHIFT_TEST_PASS') ?: 'testpass';
+
+$tmp = sys_get_temp_dir() . '/shift-multi-' . bin2hex(random_bytes(4));
+mkdir($tmp . '/app', 0700, true);
+foreach (glob($root . '/app/*.{php,sql}', GLOB_BRACE) as $f) {
+    copy($f, $tmp . '/app/' . basename($f));
+}
+file_put_contents($tmp . '/app/config.php', '<?php return ' . var_export([
+    'db_dsn' => $dsn, 'db_user' => $user, 'db_pass' => $pass, 'pepper' => bin2hex(random_bytes(32)), 'multi_tenant' => true,
+], true) . ';');
+
+$pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+foreach (['availability', 'submissions', 'periods', 'staff', 'stores', 'organizations', 'rate_limits'] as $t) {
+    $pdo->exec("DROP TABLE IF EXISTS $t");
+}
+$pdo->exec('SET FOREIGN_KEY_CHECKS=1');
+
+$port = random_int(20000, 40000);
+$proc = proc_open([PHP_BINARY, '-S', "127.0.0.1:$port", '-t', $root . '/public', $root . '/public/index.php'],
+    [1 => ['file', $tmp . '/server.log', 'a'], 2 => ['file', $tmp . '/server.log', 'a']], $pipes, $root . '/public',
+    ['SHIFT_APP_DIR' => $tmp . '/app', 'PATH' => getenv('PATH') ?: '/usr/bin']);
+register_shutdown_function(function () use ($proc, $tmp) {
+    proc_terminate($proc);
+    @exec('rm -rf ' . escapeshellarg($tmp));
+});
+usleep(600000);
+
+$pass_n = 0;
+$fail_n = 0;
+function check(string $name, bool $ok, string $detail = ''): void
+{
+    global $pass_n, $fail_n;
+    if ($ok) { $pass_n++; echo "  ok   $name\n"; } else { $fail_n++; echo "  FAIL $name  $detail\n"; }
+}
+
+/** 管理コマンドを実行する。 @return array{0:int,1:string} */
+function cli(string ...$args): array
+{
+    global $root, $tmp;
+    $cmd = array_merge([PHP_BINARY, $root . '/bin/admin.php'], $args);
+    $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pp, null, ['SHIFT_APP_DIR' => $tmp . '/app', 'PATH' => getenv('PATH') ?: '/usr/bin']);
+    $out = stream_get_contents($pp[1]) . stream_get_contents($pp[2]);
+    return [proc_close($p), $out];
+}
+function keyFrom(string $out): string
+{
+    return preg_match('/\n([A-Za-z0-9_-]{43})\n/', "\n$out", $m) ? $m[1] : '';
+}
+
+function http(string $method, string $path, ?array $json = null, array $headers = []): array
+{
+    global $port;
+    $h = ['Accept: */*'];
+    foreach ($headers as $k => $v) { $h[] = "$k: $v"; }
+    $body = $json === null ? null : json_encode($json, JSON_UNESCAPED_UNICODE);
+    if ($body !== null) { $h[] = 'Content-Type: application/json'; }
+    $ctx = stream_context_create(['http' => ['method' => $method, 'header' => implode("\r\n", $h), 'content' => $body ?? '', 'ignore_errors' => true, 'timeout' => 10]]);
+    $res = @file_get_contents("http://127.0.0.1:$port$path", false, $ctx);
+    $status = 0;
+    foreach ($http_response_header ?? [] as $line) {
+        if (preg_match('#^HTTP/\S+ (\d+)#', $line, $m)) { $status = (int) $m[1]; }
+    }
+    $res = $res === false ? '' : $res;
+    return ['status' => $status, 'body' => $res, 'json' => json_decode($res, true)];
+}
+$auth = fn (string $k) => ['Authorization' => 'Bearer ' . $k];
+
+echo "== 管理コマンド ==\n";
+[$c, $o] = cli('migrate');
+check('migrate が成功する', $c === 0, $o);
+[$c, $o] = cli('migrate');
+check('migrate を2回実行しても壊れない', $c === 0, $o);
+[$c, $o] = cli('org:create', '組織A', '--max-stores=1', '--max-staff=3');
+check('組織Aを作れる', $c === 0 && str_contains($o, 'ID: 1'), $o);
+[$c, $o] = cli('org:create', '組織B', '--max-stores=2', '--until=2999-12-31');
+check('組織Bを作れる', $c === 0 && str_contains($o, 'ID: 2'), $o);
+[$c, $o] = cli('org:create', '組織C');
+check('組織Cを作れる', $c === 0, $o);
+check('不正な上限は拒否', cli('org:create', 'X', '--max-stores=9')[0] !== 0);
+check('不正な日付は拒否', cli('org:create', 'X', '--until=2027-02-30')[0] !== 0);
+check('組織名なしは拒否', cli('org:create')[0] !== 0);
+[$c, $o] = cli('store:add', '1', 'A店');
+$keyA = keyFrom($o);
+check('組織Aのお店を作れる（接続キーが出る）', $c === 0 && strlen($keyA) === 43, $o);
+[$c, $o] = cli('store:add', '1', 'A店2');
+check('お店の数の上限（1）を超えると拒否', $c !== 0 && str_contains($o, '上限'), $o);
+[$c, $o] = cli('store:add', '2', 'B店');
+$keyB = keyFrom($o);
+check('組織Bのお店を作れる', $c === 0 && strlen($keyB) === 43 && $keyA !== $keyB, $o);
+[$c, $o] = cli('store:add', '2', 'B店2');
+$keyB2 = keyFrom($o);
+check('組織Bは2店まで作れる', $c === 0 && strlen($keyB2) === 43, $o);
+[$c, $o] = cli('store:add', '99', 'x');
+check('存在しない組織には作れない', $c !== 0);
+check('キーは平文で保存されない', (int) $pdo->query("SELECT COUNT(*) FROM stores WHERE key_hash IN ('" . $keyA . "','" . $keyB . "')")->fetchColumn() === 0);
+check('削除は --yes がないと実行されない', cli('org:delete', '3')[0] !== 0 && (int) $pdo->query('SELECT COUNT(*) FROM organizations')->fetchColumn() === 3);
+
+echo "== 契約が有効なときの接続 ==\n";
+$r = http('POST', '/api/v1/connect', null, $auth($keyA));
+check('Aがつながる', $r['status'] === 200 && ($r['json']['storeName'] ?? '') === 'A店', $r['body']);
+$r = http('POST', '/api/v1/connect', null, $auth($keyB));
+check('Bがつながる', $r['status'] === 200 && ($r['json']['storeName'] ?? '') === 'B店', $r['body']);
+$r = http('POST', '/api/v1/connect', null, $auth($keyB2));
+check('Bの2店目は別のお店として認識される', ($r['json']['storeName'] ?? '') === 'B店2');
+[$c, $o] = cli('store:add', '3', '孤立店');
+$keyOrphan = keyFrom($o);
+$pdo->exec("UPDATE stores SET org_id = NULL WHERE name = '孤立店'");
+
+echo "== データが混ざらない（同じIDを、両方の組織で使う） ==\n";
+$days = array_map(fn ($d) => ['d' => $d, 'closed' => false, 'holiday' => null], range(1, 31));
+$period = ['year' => 2027, 'month' => 1, 'status' => 'collecting', 'allowViewAll' => true, 'days' => $days];
+$tok = [];
+foreach (['A' => [$keyA, 'あさひ', 'あおい'], 'B' => [$keyB, 'ぼたん', 'ぶな']] as $org => [$k, $n1, $n2]) {
+    $r = http('PUT', '/api/v1/staff', ['staff' => [['id' => 's1', 'name' => $n1, 'active' => true], ['id' => 's2', 'name' => $n2, 'active' => true]]], $auth($k));
+    $tok[$org] = $r['json']['tokens'] ?? [];
+    check("{$org}：スタッフを登録できる（ID s1/s2 は両方の組織で同じ）", $r['status'] === 200 && count((array) $tok[$org]) === 2, $r['body']);
+    check("{$org}：月を登録できる（ID p1 は両方で同じ）", http('PUT', '/api/v1/periods/p1', $period, $auth($k))['status'] === 200);
+}
+check('トークンは組織ごとに別', $tok['A']['s1'] !== $tok['B']['s1']);
+$pageA = http('GET', '/s/' . $tok['A']['s1']);
+$pageB = http('GET', '/s/' . $tok['B']['s1']);
+check('Aのリンクには、Aのお店とスタッフだけが出る', str_contains($pageA['body'], 'A店') && str_contains($pageA['body'], 'あさひ') && !str_contains($pageA['body'], 'ぼたん') && !str_contains($pageA['body'], 'B店'));
+check('Bのリンクには、Bのお店とスタッフだけが出る', str_contains($pageB['body'], 'B店') && str_contains($pageB['body'], 'ぼたん') && !str_contains($pageB['body'], 'あさひ') && !str_contains($pageB['body'], 'A店'));
+$ok = http('POST', '/s/' . $tok['A']['s1'] . '/availability', ['period' => 'p1', 'days' => ['1' => 1, '2' => 3], 'note' => 'Aのメモ']);
+check('Aのスタッフが提出できる', $ok['status'] === 200);
+$r = http('GET', '/api/v1/periods/p1/availability', null, $auth($keyB));
+check('Bが取り込んでも、Aの希望は入っていない', $r['status'] === 200 && count($r['json']['submissions'] ?? []) === 0 && !str_contains($r['body'], 'Aのメモ'), $r['body']);
+$r = http('GET', '/api/v1/periods/p1/availability', null, $auth($keyA));
+check('Aが取り込むと、Aの希望が入っている', count($r['json']['submissions'] ?? []) === 1 && str_contains($r['body'], 'Aのメモ'));
+$types = [['id' => 't1', 'name' => '早番', 'start' => 540, 'end' => 900, 'color' => 0]];
+check('Aが確定シフトを公開できる', http('PUT', '/api/v1/periods/p1/schedule', ['types' => $types, 'assignments' => [['day' => 4, 'staff' => 's1', 'type' => 't1']]], $auth($keyA))['status'] === 200);
+check('Bのスタッフページに、Aのシフトは出ない', !str_contains(http('GET', '/s/' . $tok['B']['s1'])['body'], '早番'));
+check('Bのpublish は、BのスタッフIDだけで検証される（Aのスタッフ名は使えない）', http('PUT', '/api/v1/periods/p1/schedule', ['types' => $types, 'assignments' => [['day' => 4, 'staff' => 's9', 'type' => 't1']]], $auth($keyB))['status'] === 400);
+// Bの別の店（B店2）にも、Bの店のデータは見えない
+$r = http('GET', '/api/v1/periods/p1/availability', null, $auth($keyB2));
+check('同じ組織でも、別のお店のデータは見えない（B店2に月はない）', $r['status'] === 404, $r['body']);
+$r = http('DELETE', '/api/v1/staff/s1', null, $auth($keyA));
+check('Aがs1を削除しても、Bのs1は残る', $r['status'] === 200 && http('GET', '/s/' . $tok['B']['s1'])['status'] === 200 && http('GET', '/s/' . $tok['A']['s1'])['status'] === 404);
+$r = http('POST', '/api/v1/staff/s2/token', null, $auth($keyA));
+check('Aのリンク再発行は、Aのスタッフだけを変える（Bのリンクは生きている）', $r['status'] === 200 && http('GET', '/s/' . $tok['B']['s2'])['status'] === 200 && http('GET', '/s/' . $tok['A']['s2'])['status'] === 404);
+
+echo "== スタッフ数の上限（組織Aは3人まで） ==\n";
+$staff4 = [['id' => 'a1', 'name' => 'ア', 'active' => true], ['id' => 'a2', 'name' => 'イ', 'active' => true], ['id' => 'a3', 'name' => 'ウ', 'active' => true], ['id' => 'a4', 'name' => 'エ', 'active' => true]];
+$r = http('PUT', '/api/v1/staff', ['staff' => $staff4], $auth($keyA));
+check('上限を超える登録は 403 limit_exceeded', $r['status'] === 403 && ($r['json']['error'] ?? '') === 'limit_exceeded', $r['body']);
+check('超えたときは、一部だけ作られることはない（巻き戻る）', (int) $pdo->query("SELECT COUNT(*) FROM staff WHERE ext_id LIKE 'a_'")->fetchColumn() === 0);
+$r = http('PUT', '/api/v1/staff', ['staff' => array_slice($staff4, 0, 2)], $auth($keyA));
+check('上限の範囲内なら登録できる', $r['status'] === 200, $r['body']);
+
+echo "== 契約が止まったとき ==\n";
+cli('org:update', '1', '--status=suspended');
+$r = http('POST', '/api/v1/connect', null, $auth($keyA));
+check('停止中のAは 403 subscription_inactive', $r['status'] === 403 && ($r['json']['error'] ?? '') === 'subscription_inactive', $r['body']);
+check('停止中のAのスタッフのリンクは使えない（404）', http('GET', '/s/' . ($tok['A']['s2'] ?? 'x')) ['status'] === 404);
+$a2 = http('PUT', '/api/v1/staff', ['staff' => [['id' => 'a1', 'name' => 'ア', 'active' => true]]], $auth($keyA));
+check('停止中は、書き込みもできない', $a2['status'] === 403);
+check('Bは、Aが止まっても使える', http('POST', '/api/v1/connect', null, $auth($keyB))['status'] === 200 && http('GET', '/s/' . $tok['B']['s1'])['status'] === 200);
+cli('org:update', '1', '--status=active');
+check('再開すると、同じキーでまた使える', http('POST', '/api/v1/connect', null, $auth($keyA))['status'] === 200);
+cli('org:update', '1', '--until=2000-01-01');
+check('期限切れは 403', http('POST', '/api/v1/connect', null, $auth($keyA))['status'] === 403);
+cli('org:update', '1', '--until=' . date('Y-m-d'));
+check('期限の当日は使える', http('POST', '/api/v1/connect', null, $auth($keyA))['status'] === 200);
+cli('org:update', '1', '--until=none');
+check('期限なしに戻せる', http('POST', '/api/v1/connect', null, $auth($keyA))['status'] === 200);
+check('不正な状態は拒否', cli('org:update', '1', '--status=hack')[0] !== 0);
+$r = http('POST', '/api/v1/connect', null, $auth($keyOrphan));
+check('組織に属さないお店のキーは 403', $r['status'] === 403, $r['body']);
+
+echo "== キーの作り直し・削除 ==\n";
+[$c, $o] = cli('store:rotate', '1');
+$newA = keyFrom($o);
+check('Aのキーを作り直せる', $c === 0 && strlen($newA) === 43 && $newA !== $keyA, $o);
+check('古いキーは 401', http('POST', '/api/v1/connect', null, $auth($keyA))['status'] === 401);
+check('新しいキーでつながる', http('POST', '/api/v1/connect', null, $auth($newA))['status'] === 200);
+check('Bのキーは変わらない', http('POST', '/api/v1/connect', null, $auth($keyB))['status'] === 200);
+check('存在しないお店のキー作り直しは失敗', cli('store:rotate', '999')[0] !== 0);
+[$c, $o] = cli('org:delete', '2', '--yes');
+check('組織Bを削除できる', $c === 0, $o);
+check('Bのキーとリンクは使えなくなる', http('POST', '/api/v1/connect', null, $auth($keyB))['status'] === 401 && http('GET', '/s/' . $tok['B']['s1'])['status'] === 404);
+check('Bのデータが残っていない', (int) $pdo->query("SELECT COUNT(*) FROM staff WHERE name IN ('ぼたん','ぶな')")->fetchColumn() === 0 && (int) $pdo->query("SELECT COUNT(*) FROM periods p JOIN stores s ON s.id=p.store_id WHERE s.name LIKE 'B店%'")->fetchColumn() === 0);
+check('Aのデータは残っている', http('POST', '/api/v1/connect', null, $auth($newA))['status'] === 200 && (int) $pdo->query("SELECT COUNT(*) FROM periods")->fetchColumn() === 1);
+
+echo "== ウェブからの管理コマンド ==\n";
+check('/bin/admin.php は、ウェブから開けない', in_array(http('GET', '/bin/admin.php')['status'], [404, 403], true));
+check('/setup は、複数組織モードでは使えない（設定の合言葉がない）', http('GET', '/setup')['status'] === 404);
+
+echo "\n$pass_n 件成功, $fail_n 件失敗\n";
+exit($fail_n === 0 ? 0 : 1);

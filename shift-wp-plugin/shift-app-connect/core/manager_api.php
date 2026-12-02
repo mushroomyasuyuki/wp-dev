@@ -5,7 +5,7 @@ declare(strict_types=1);
 
 namespace ShiftServer;
 
-/** @return array{id:int,name:string} */
+/** @return array{id:int,name:string,maxStaff:?int} */
 function authenticateManager(): array
 {
     $ip = clientIp();
@@ -21,7 +21,12 @@ function authenticateManager(): array
         rateLimited('mgr-fail:' . $ip, 1000, 600);
         throw new HttpError(401, '接続キーがありません。', 'unauthorized');
     }
-    $st = db()->prepare('SELECT id, name, key_hash FROM stores WHERE key_hash = ?');
+    if (multiTenant()) {
+        $st = db()->prepare('SELECT s.id, s.name, s.key_hash, s.org_id, o.status AS org_status, o.valid_until, o.max_staff
+                             FROM stores s LEFT JOIN organizations o ON o.id = s.org_id WHERE s.key_hash = ?');
+    } else {
+        $st = db()->prepare('SELECT id, name, key_hash FROM stores WHERE key_hash = ?');
+    }
     $st->execute([hashToken($m[1])]);
     $row = $st->fetch();
     if (!$row || !hash_equals((string) $row['key_hash'], hashToken($m[1]))) {
@@ -30,7 +35,15 @@ function authenticateManager(): array
         }
         throw new HttpError(401, '接続キーがちがいます。', 'unauthorized');
     }
-    return ['id' => (int) $row['id'], 'name' => (string) $row['name']];
+    $maxStaff = null;
+    if (multiTenant()) {
+        // 正しいキーでも、契約が止まっている組織は使えない（キーの試行失敗には数えない）。
+        if (!orgIsActive($row)) {
+            throw new HttpError(403, 'ご契約が有効ではありません。組織の管理者に確認してください。', 'subscription_inactive');
+        }
+        $maxStaff = (int) $row['max_staff'];
+    }
+    return ['id' => (int) $row['id'], 'name' => (string) $row['name'], 'maxStaff' => $maxStaff];
 }
 
 /** @param array<string,mixed> $store */
@@ -80,6 +93,13 @@ function handleManager(string $method, string $path): never
                     $pdo->prepare('INSERT INTO staff (store_id, ext_id, name, token_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?)')
                         ->execute([$sid, $ext, $name, hashToken($token), $active, nowSql()]);
                     $tokens[$ext] = $token;
+                }
+            }
+            if ($store['maxStaff'] !== null) {
+                $cnt = $pdo->prepare('SELECT COUNT(*) FROM staff WHERE store_id = ? AND active = 1');
+                $cnt->execute([$sid]);
+                if ((int) $cnt->fetchColumn() > $store['maxStaff']) {
+                    throw new HttpError(403, 'ご契約のスタッフ数の上限を超えます。', 'limit_exceeded');
                 }
             }
             $pdo->commit();

@@ -28,6 +28,27 @@ final class Config
     }
 }
 
+/** 複数の組織を預かるモード（VPS用）。config.php の multi_tenant が true のときだけ有効。WordPress のプラグインでは使わない。 */
+function multiTenant(): bool
+{
+    return Config::get('multi_tenant', false) === true;
+}
+
+/**
+ * 組織の契約状態を確かめる（複数組織モードのみ）。使えるときは true。
+ * 組織に属さないお店、停止中の組織、期限切れの組織は、使えない。
+ *
+ * @param array<string,mixed> $row org_id / org_status / valid_until を含む行
+ */
+function orgIsActive(array $row): bool
+{
+    if ($row['org_id'] === null || (string) ($row['org_status'] ?? '') !== 'active') {
+        return false;
+    }
+    $until = $row['valid_until'] ?? null;
+    return $until === null || (string) $until >= now()->format('Y-m-d');
+}
+
 /**
  * データベース。単体のPHPでは PDO、WordPress のプラグインでは、WordPress の $wpdb を包んだ
  * 同じ形の部品（db_factory）を使う。呼び出し側は、どちらかを意識しない。
