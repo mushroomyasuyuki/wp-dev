@@ -20,6 +20,64 @@ extension UnsubmittedPolicyLabel on UnsubmittedPolicy {
 
 enum PeriodStatus { collecting, draft, published }
 
+/// 打刻の時刻の丸め方（丸め単位が1分のときは影響しない）。
+/// employee：出勤は切り捨て・退勤は切り上げ（働いた分が多めに数えられる）
+/// nearest：四捨五入
+/// employer：出勤は切り上げ・退勤は切り捨て（1日ごとの切り捨ては、賃金の不足につながるおそれがある）
+enum RoundMode { employee, nearest, employer }
+
+extension RoundModeLabel on RoundMode {
+  String get label => switch (this) {
+        RoundMode.employee => '出勤は切り捨て・退勤は切り上げ（スタッフに有利）',
+        RoundMode.nearest => '四捨五入',
+        RoundMode.employer => '出勤は切り上げ・退勤は切り捨て（お店に有利）',
+      };
+}
+
+/// 打刻の記録（出勤〜退勤）。退勤を打刻するまでは outAt が null。
+class TimeRecord {
+  TimeRecord({required this.id, required this.staffId, required this.inAt, this.outAt, this.edited = false});
+
+  final String id;
+  final String staffId;
+  DateTime inAt;
+  DateTime? outAt;
+  bool edited; // 店長が直した記録
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'staff': staffId,
+        'in': inAt.toUtc().toIso8601String(),
+        'out': outAt?.toUtc().toIso8601String(),
+        'edited': edited,
+      };
+
+  factory TimeRecord.fromJson(Map<String, dynamic> j) => TimeRecord(
+        id: j['id'] as String,
+        staffId: j['staff'] as String,
+        inAt: DateTime.parse(j['in'] as String).toLocal(),
+        outAt: j['out'] == null ? null : DateTime.parse(j['out'] as String).toLocal(),
+        edited: (j['edited'] as bool?) ?? false,
+      );
+}
+
+/// 打刻の修正の履歴（誰の、いつ、何をどう直したか）。
+class EditLogEntry {
+  EditLogEntry({required this.at, required this.staffId, required this.text});
+
+  final DateTime at;
+  final String staffId;
+  final String text;
+
+  Map<String, dynamic> toJson() => {'at': at.toUtc().toIso8601String(), 'staff': staffId, 'text': text};
+
+  factory EditLogEntry.fromJson(Map<String, dynamic> j) => EditLogEntry(
+        at: DateTime.parse(j['at'] as String).toLocal(),
+        staffId: j['staff'] as String,
+        text: j['text'] as String,
+      );
+}
+
 /// 日曜・祝日に働いた分の給与の扱い（設計書 §21.4、§20.3 の 6-24）。
 /// none：通常どおり（割増なし）／extra：店独自の休日手当（率を指定）／legal：法定休日として35%。
 enum HolidayPay { none, extra, legal }
@@ -90,6 +148,9 @@ class Store {
     this.closedOnHolidays = false,
     this.holidayPay = HolidayPay.none,
     this.holidayExtraPercent = 25,
+    this.punchRoundMin = 1,
+    this.roundMode = RoundMode.employee,
+    this.autoBreak = true,
   });
 
   String name;
@@ -100,6 +161,9 @@ class Store {
   bool closedOnHolidays; // 祝日は休む（シフトの枠を作らない）
   HolidayPay holidayPay; // 日曜・祝日に働いた分の給与の扱い
   int holidayExtraPercent; // holidayPay が extra のときの割増率（%）
+  int punchRoundMin; // 打刻の丸め単位（分）。1・5・10・15・30
+  RoundMode roundMode;
+  bool autoBreak; // 実働から休憩を自動で差し引く
 
   Map<String, dynamic> toJson() => {
         'name': name,
@@ -110,6 +174,9 @@ class Store {
         'closedOnHolidays': closedOnHolidays,
         'holidayPay': holidayPay.name,
         'holidayExtraPercent': holidayExtraPercent,
+        'punchRoundMin': punchRoundMin,
+        'roundMode': roundMode.name,
+        'autoBreak': autoBreak,
       };
 
   factory Store.fromJson(Map<String, dynamic> j) => Store(
@@ -122,6 +189,9 @@ class Store {
         closedOnHolidays: (j['closedOnHolidays'] as bool?) ?? false,
         holidayPay: HolidayPay.values.asNameMap()[j['holidayPay']] ?? HolidayPay.none,
         holidayExtraPercent: ((j['holidayExtraPercent'] as int?) ?? 25).clamp(0, 100),
+        punchRoundMin: const {1, 5, 10, 15, 30}.contains(j['punchRoundMin']) ? j['punchRoundMin'] as int : 1,
+        roundMode: RoundMode.values.asNameMap()[j['roundMode']] ?? RoundMode.employee,
+        autoBreak: (j['autoBreak'] as bool?) ?? true,
       );
 }
 
@@ -134,6 +204,10 @@ class Staff {
     Set<String>? allowedShiftTypeIds,
     Set<int>? fixedOffWeekdays,
     this.active = true,
+    this.pinHash,
+    this.pinSalt,
+    this.pinFails = 0,
+    this.pinLockedUntil,
   })  : allowedShiftTypeIds = allowedShiftTypeIds ?? <String>{},
         fixedOffWeekdays = fixedOffWeekdays ?? <int>{};
 
@@ -144,6 +218,12 @@ class Staff {
   Set<String> allowedShiftTypeIds; // 空なら全区分
   Set<int> fixedOffWeekdays;
   bool active;
+  String? pinHash; // 打刻用のPIN（ハッシュ化して保存）。未設定なら null
+  String? pinSalt;
+  int pinFails;
+  DateTime? pinLockedUntil;
+
+  bool get hasPin => pinHash != null && pinSalt != null;
 
   bool canWorkType(String typeId) => allowedShiftTypeIds.isEmpty || allowedShiftTypeIds.contains(typeId);
 
@@ -155,6 +235,10 @@ class Staff {
         'allowed': allowedShiftTypeIds.toList(),
         'fixedOff': fixedOffWeekdays.toList(),
         'active': active,
+        'pinHash': pinHash,
+        'pinSalt': pinSalt,
+        'pinFails': pinFails,
+        'pinLockedUntil': pinLockedUntil?.toUtc().toIso8601String(),
       };
 
   factory Staff.fromJson(Map<String, dynamic> j) => Staff(
@@ -165,6 +249,10 @@ class Staff {
         allowedShiftTypeIds: ((j['allowed'] as List?) ?? const []).cast<String>().toSet(),
         fixedOffWeekdays: ((j['fixedOff'] as List?) ?? const []).cast<int>().toSet(),
         active: (j['active'] as bool?) ?? true,
+        pinHash: j['pinHash'] as String?,
+        pinSalt: j['pinSalt'] as String?,
+        pinFails: (j['pinFails'] as int?) ?? 0,
+        pinLockedUntil: j['pinLockedUntil'] == null ? null : DateTime.tryParse(j['pinLockedUntil'] as String)?.toLocal(),
       );
 }
 
@@ -258,7 +346,18 @@ class AppData {
     Map<int, Map<String, int>>? requirements,
     List<Period>? periods,
     this.nextId = 1,
-  })  : shiftTypes = shiftTypes ?? [],
+    List<TimeRecord>? records,
+    List<EditLogEntry>? editLog,
+    this.mgrPinHash,
+    this.mgrPinSalt,
+    this.mgrRecoveryHash,
+    this.mgrRecoverySalt,
+    this.mgrFails = 0,
+    this.mgrLockedUntil,
+    this.punchMode = false,
+  })  : records = records ?? [],
+        editLog = editLog ?? [],
+        shiftTypes = shiftTypes ?? [],
         staff = staff ?? [],
         requirements = requirements ?? {},
         periods = periods ?? [];
@@ -271,6 +370,17 @@ class AppData {
   Map<int, Map<String, int>> requirements; // 曜日(1-7) -> 区分ID -> 必要人数
   List<Period> periods;
   int nextId;
+  List<TimeRecord> records; // 打刻の記録
+  List<EditLogEntry> editLog; // 打刻の修正の履歴
+  String? mgrPinHash; // 店長のPIN（ハッシュ化）。打刻の画面を終えるときなどに使う
+  String? mgrPinSalt;
+  String? mgrRecoveryHash; // 店長のPINを忘れたときの引き継ぎコード（ハッシュ化）
+  String? mgrRecoverySalt;
+  int mgrFails;
+  DateTime? mgrLockedUntil;
+  bool punchMode; // 打刻の画面を開いたまま（アプリを開き直しても、打刻の画面に戻る）
+
+  bool get hasManagerPin => mgrPinHash != null && mgrPinSalt != null;
 
   String newId(String prefix) => '$prefix${nextId++}';
 
@@ -300,6 +410,15 @@ class AppData {
         'requirements': requirements.map((k, v) => MapEntry(k.toString(), v)),
         'periods': periods.map((e) => e.toJson()).toList(),
         'nextId': nextId,
+        'records': records.map((e) => e.toJson()).toList(),
+        'editLog': editLog.map((e) => e.toJson()).toList(),
+        'mgrPinHash': mgrPinHash,
+        'mgrPinSalt': mgrPinSalt,
+        'mgrRecoveryHash': mgrRecoveryHash,
+        'mgrRecoverySalt': mgrRecoverySalt,
+        'mgrFails': mgrFails,
+        'mgrLockedUntil': mgrLockedUntil?.toUtc().toIso8601String(),
+        'punchMode': punchMode,
       };
 
   factory AppData.fromJson(Map<String, dynamic> j) {
@@ -320,6 +439,19 @@ class AppData {
           .map((e) => Period.fromJson((e as Map).cast<String, dynamic>()))
           .toList(),
       nextId: (j['nextId'] as int?) ?? 1,
+      records: ((j['records'] as List?) ?? const [])
+          .map((e) => TimeRecord.fromJson((e as Map).cast<String, dynamic>()))
+          .toList(),
+      editLog: ((j['editLog'] as List?) ?? const [])
+          .map((e) => EditLogEntry.fromJson((e as Map).cast<String, dynamic>()))
+          .toList(),
+      mgrPinHash: j['mgrPinHash'] as String?,
+      mgrPinSalt: j['mgrPinSalt'] as String?,
+      mgrRecoveryHash: j['mgrRecoveryHash'] as String?,
+      mgrRecoverySalt: j['mgrRecoverySalt'] as String?,
+      mgrFails: (j['mgrFails'] as int?) ?? 0,
+      mgrLockedUntil: j['mgrLockedUntil'] == null ? null : DateTime.tryParse(j['mgrLockedUntil'] as String)?.toLocal(),
+      punchMode: (j['punchMode'] as bool?) ?? false,
     );
   }
 }

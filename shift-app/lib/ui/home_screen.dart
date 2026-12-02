@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../models.dart';
+import 'attendance_screen.dart';
 import 'availability_screen.dart';
 import 'common.dart';
+import 'pin_flows.dart';
 import 'requirements_screen.dart';
 import 'result_screen.dart';
 import 'settings_screen.dart';
@@ -93,10 +95,26 @@ class HomeScreen extends StatelessWidget {
               OutlinedButton(onPressed: () => go(const ResultScreen(autoGenerate: true)), child: const Text('いまの希望で自動作成する')),
             ],
             const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: active.isEmpty
+                  ? null
+                  : () async {
+                      // 初めてのときは、店長のPINを決めてから打刻の画面にする。
+                      if (!state.data.hasManagerPin) {
+                        final ok = await setupManagerPin(context, state);
+                        if (!ok || !context.mounted) return;
+                      }
+                      await state.update((d) => d.punchMode = true);
+                    },
+              icon: const Icon(Icons.access_time),
+              label: const Text('打刻の画面にする（スタッフが使う）'),
+            ),
+            const SizedBox(height: 16),
             CardBox(
               padding: EdgeInsets.zero,
               child: Column(
                 children: [
+                  _link('勤怠（打刻の記録）', '${state.data.records.where((r) => r.outAt == null).length}人出勤中', () => go(const AttendanceScreen())),
                   _link('希望の入力', '$submitted / ${active.length}名', () => go(const AvailabilityScreen())),
                   _link('作成結果', switch (p.status) { PeriodStatus.collecting => '未作成', PeriodStatus.draft => '下書き', PeriodStatus.published => '確定済み' },
                       () => go(const ResultScreen())),

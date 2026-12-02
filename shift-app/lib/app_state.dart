@@ -16,6 +16,17 @@ class AppState extends ChangeNotifier {
   String? loadError;
   bool loaded = false;
 
+  /// いまの時刻。テストで差し替えられるようにしている。
+  DateTime Function() clock = DateTime.now;
+
+  /// 店長のPINを確かめた後、しばらく（この間）は再入力を求めない。アプリを閉じると消える。
+  DateTime? _managerUnlockedUntil;
+  static const managerUnlockFor = Duration(minutes: 10);
+
+  bool get managerUnlocked => _managerUnlockedUntil != null && clock().isBefore(_managerUnlockedUntil!);
+  void unlockManager() => _managerUnlockedUntil = clock().add(managerUnlockFor);
+  void lockManager() => _managerUnlockedUntil = null;
+
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key);
@@ -57,6 +68,65 @@ class AppState extends ChangeNotifier {
     save();
     return p;
   }
+
+  /// 出勤中（退勤をまだ打刻していない）の記録。
+  TimeRecord? openRecordOf(String staffId) {
+    for (final r in data.records.reversed) {
+      if (r.staffId == staffId && r.outAt == null) return r;
+    }
+    return null;
+  }
+
+  /// 出勤を打刻する。すでに出勤中なら何もしない（二重打刻を防ぐ）。
+  Future<TimeRecord?> punchIn(String staffId) async {
+    if (openRecordOf(staffId) != null) return null;
+    final r = TimeRecord(id: data.newId('r'), staffId: staffId, inAt: floorSecond(clock()));
+    await update((d) => d.records.add(r));
+    return r;
+  }
+
+  /// 退勤を打刻する。出勤中でなければ何もしない。
+  Future<TimeRecord?> punchOut(String staffId) async {
+    final r = openRecordOf(staffId);
+    if (r == null) return null;
+    await update((_) => r.outAt = floorSecond(clock()));
+    return r;
+  }
+
+  /// 打刻を店長が直す。直した内容は履歴に残す。
+  Future<void> editRecord(TimeRecord r, {required DateTime inAt, DateTime? outAt, required String reason}) async {
+    final before = '${_fmt(r.inAt)}〜${r.outAt == null ? '（退勤なし）' : _fmt(r.outAt!)}';
+    final after = '${_fmt(inAt)}〜${outAt == null ? '（退勤なし）' : _fmt(outAt)}';
+    await update((d) {
+      r
+        ..inAt = inAt
+        ..outAt = outAt
+        ..edited = true;
+      d.editLog.add(EditLogEntry(at: clock(), staffId: r.staffId, text: '直した：$before → $after　理由：${cleanText(reason, max: 40)}'));
+    });
+  }
+
+  /// 打刻を足す（打刻を忘れた日など）。
+  Future<void> addRecord(String staffId, {required DateTime inAt, DateTime? outAt, required String reason}) async {
+    await update((d) {
+      d.records.add(TimeRecord(id: d.newId('r'), staffId: staffId, inAt: inAt, outAt: outAt, edited: true));
+      d.editLog.add(EditLogEntry(
+          at: clock(), staffId: staffId, text: '足した：${_fmt(inAt)}〜${outAt == null ? '（退勤なし）' : _fmt(outAt)}　理由：${cleanText(reason, max: 40)}'));
+    });
+  }
+
+  Future<void> deleteRecord(TimeRecord r, {required String reason}) async {
+    await update((d) {
+      d.records.remove(r);
+      d.editLog.add(EditLogEntry(
+          at: clock(), staffId: r.staffId, text: '消した：${_fmt(r.inAt)}〜${r.outAt == null ? '（退勤なし）' : _fmt(r.outAt!)}　理由：${cleanText(reason, max: 40)}'));
+    });
+  }
+
+  static DateTime floorSecond(DateTime t) => DateTime(t.year, t.month, t.day, t.hour, t.minute, t.second);
+
+  static String _fmt(DateTime t) =>
+      '${t.month}/${t.day} ${t.hour}:${t.minute.toString().padLeft(2, '0')}';
 
   /// すべてのデータを消す（設定画面から）。
   Future<void> resetAll() async {

@@ -5,6 +5,7 @@ import 'app_state.dart';
 import 'export_files.dart';
 import 'ui/common.dart';
 import 'ui/home_screen.dart';
+import 'ui/punch_screen.dart';
 import 'ui/setup_screen.dart';
 
 void main() {
@@ -41,6 +42,8 @@ class _Root extends StatelessWidget {
     }
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     if (state.data.store == null) return const SetupScreen();
+    // 打刻の画面を開いたまま閉じた場合は、開き直しても打刻の画面に戻る（店長のPINで終える）。
+    if (state.data.punchMode && state.data.hasManagerPin) return const PunchScreen();
     return const HomeScreen();
   }
 }
