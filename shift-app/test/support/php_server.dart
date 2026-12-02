@@ -1,0 +1,111 @@
+// テスト用：本物のPHPサーバー（組み込みサーバー）と、テスト用データベースを使って、アプリの通信部分を確かめる。
+// 必要なもの：php、MySQL互換のデータベース（環境変数 SHIFT_TEST_DSN など。tests/run.php と同じ）。
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+class PhpServer {
+  PhpServer._(this.process, this.port, this.dir, this.setupSecret);
+  final Process process;
+  final int port;
+  final Directory dir;
+  final String setupSecret;
+
+  String get baseUrl => 'http://127.0.0.1:$port';
+
+  static String _rand(int n) {
+    final r = Random.secure();
+    return List.generate(n, (_) => r.nextInt(16).toRadixString(16)).join();
+  }
+
+  static Future<PhpServer> start() async {
+    final root = Directory('${Directory.current.path}/../shift-server').absolute.path;
+    final dir = await Directory.systemTemp.createTemp('shift-dart-');
+    await Directory('${dir.path}/app').create();
+    for (final f in Directory('$root/app').listSync().whereType<File>()) {
+      if (f.path.endsWith('.php') || f.path.endsWith('.sql')) f.copySync('${dir.path}/app/${f.uri.pathSegments.last}');
+    }
+    final secret = _rand(64);
+    final dsn = Platform.environment['SHIFT_TEST_DSN'] ?? 'mysql:unix_socket=/tmp/claude-0/mdb/sock;dbname=shifttest;charset=utf8mb4';
+    final user = Platform.environment['SHIFT_TEST_USER'] ?? 'shift';
+    final pass = Platform.environment['SHIFT_TEST_PASS'] ?? 'testpass';
+    File('${dir.path}/app/config.php').writeAsStringSync(
+        "<?php return ['db_dsn'=>'$dsn','db_user'=>'$user','db_pass'=>'$pass','pepper'=>'${_rand(64)}','setup_secret'=>'$secret'];");
+    // テーブルを作り直す
+    final reset = await Process.run('php', [
+      '-r',
+      "\$p=new PDO('$dsn','$user','$pass');\$p->exec('SET FOREIGN_KEY_CHECKS=0');"
+          "foreach(['availability','submissions','periods','staff','stores','rate_limits'] as \$t)\$p->exec('DROP TABLE IF EXISTS '.\$t);"
+    ]);
+    if (reset.exitCode != 0) throw StateError('データベースの準備に失敗: ${reset.stderr}');
+    final port = 20000 + Random().nextInt(20000);
+    final p = await Process.start('php', ['-S', '127.0.0.1:$port', '-t', '$root/public', '$root/public/index.php'],
+        environment: {'SHIFT_APP_DIR': '${dir.path}/app', 'PATH': Platform.environment['PATH'] ?? '/usr/bin'});
+    p.stdout.drain<void>();
+    p.stderr.drain<void>();
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    return PhpServer._(p, port, dir, secret);
+  }
+
+  /// データベースのテーブルを消して、初期設定（/setup）を、もう一度できる状態に戻す。
+  Future<void> reset() async {
+    final dsn = Platform.environment['SHIFT_TEST_DSN'] ?? 'mysql:unix_socket=/tmp/claude-0/mdb/sock;dbname=shifttest;charset=utf8mb4';
+    final user = Platform.environment['SHIFT_TEST_USER'] ?? 'shift';
+    final pass = Platform.environment['SHIFT_TEST_PASS'] ?? 'testpass';
+    final r = await Process.run('php', [
+      '-r',
+      "\$p=new PDO('$dsn','$user','$pass');\$p->exec('SET FOREIGN_KEY_CHECKS=0');"
+          "foreach(['availability','submissions','periods','staff','stores','rate_limits'] as \$t)\$p->exec('DROP TABLE IF EXISTS '.\$t);"
+    ]);
+    if (r.exitCode != 0) throw StateError('データベースを空にできませんでした: ${r.stderr}');
+    final lock = File('${dir.path}/app/.installed');
+    if (lock.existsSync()) lock.deleteSync();
+  }
+
+  /// 初期設定ページを使って、お店と接続キーを作る。
+  Future<String> setup(String storeName) async {
+    final c = HttpClient();
+    try {
+      final req = await c.postUrl(Uri.parse('$baseUrl/setup'));
+      req.headers.contentType = ContentType('application', 'x-www-form-urlencoded');
+      req.write('secret=$setupSecret&store=${Uri.encodeQueryComponent(storeName)}');
+      final res = await req.close();
+      final body = await res.transform(utf8.decoder).join();
+      final m = RegExp(r'id="key">([A-Za-z0-9_-]{43})<').firstMatch(body);
+      if (m == null) throw StateError('接続キーが作れませんでした: $body');
+      return m.group(1)!;
+    } finally {
+      c.close();
+    }
+  }
+
+  /// スタッフとして、専用リンクに希望を出す（ブラウザの代わり）。
+  Future<Map<String, dynamic>> submitAsStaff(String token, String period, Map<String, int> days, {String note = ''}) async {
+    final c = HttpClient();
+    try {
+      final req = await c.postUrl(Uri.parse('$baseUrl/s/$token/availability'));
+      req.headers.contentType = ContentType('application', 'json', charset: 'utf-8');
+      req.add(utf8.encode(jsonEncode({'period': period, 'days': days, 'note': note})));
+      final res = await req.close();
+      return jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
+    } finally {
+      c.close();
+    }
+  }
+
+  Future<String> getPage(String token) async {
+    final c = HttpClient();
+    try {
+      final req = await c.getUrl(Uri.parse('$baseUrl/s/$token'));
+      final res = await req.close();
+      return await res.transform(utf8.decoder).join();
+    } finally {
+      c.close();
+    }
+  }
+
+  Future<void> stop() async {
+    process.kill();
+    await dir.delete(recursive: true);
+  }
+}

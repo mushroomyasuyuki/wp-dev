@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shift_app/app_state.dart';
 import 'package:shift_app/main.dart';
 import 'package:shift_app/models.dart';
+import 'package:shift_app/server_sync.dart';
 import 'package:shift_app/templates.dart';
 import 'package:shift_app/ui/attendance_screen.dart';
 import 'package:shift_app/ui/common.dart';
@@ -24,7 +25,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
 
     var now = DateTime(2027, 1, 4, 9, 2, 30);
-    final state = AppState()..clock = () => now;
+    final state = AppState()
+      ..keyStore = MemoryKeyStore()
+      ..clock = () => now;
     await state.load();
     applyTemplate(state.data, templates.first, 'みどり食堂');
     state.data.staff.add(Staff(id: state.data.newId('s'), name: 'やす'));
@@ -93,7 +96,9 @@ void main() {
 
     // 打刻の画面のまま、アプリを開き直す（再起動）と、また打刻の画面になる
     await tester.pumpWidget(const SizedBox());
-    final state2 = AppState()..clock = () => now;
+    final state2 = AppState()
+      ..keyStore = MemoryKeyStore()
+      ..clock = () => now;
     await state2.load();
     expect(state2.data.punchMode, isTrue);
     expect(state2.data.records.single.outAt, isNotNull);

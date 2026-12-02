@@ -105,6 +105,10 @@ class _StaffEditScreenState extends State<StaffEditScreen> {
         ..active = active;
       if (widget.staff == null) d.staff.add(s);
     });
+    // サーバーにつながっていれば、名前の変更や新しいスタッフを、そっと反映する（失敗しても、保存はできている）。
+    try {
+      await state.sync.syncStaff();
+    } catch (_) {}
     if (mounted) Navigator.pop(context);
   }
 
@@ -113,6 +117,9 @@ class _StaffEditScreenState extends State<StaffEditScreen> {
     final ok = await confirmDialog(context, '${s.name}さんを削除しますか？', 'この人の希望と、作成済みのシフトからも外れます。元に戻せません。', ok: '削除する', danger: true);
     if (!ok || !mounted) return;
     final state = AppScope.of(context);
+    try {
+      await state.sync.removeStaff(s.id);
+    } catch (_) {}
     await state.update((d) {
       d.staff.remove(s);
       for (final p in d.periods) {

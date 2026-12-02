@@ -1,0 +1,18 @@
+# さくらのレンタルサーバー（Apache）用。すべてのアクセスを index.php に渡す。
+Options -Indexes
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # 静的ファイル（assets/）以外は index.php へ
+  RewriteCond %{REQUEST_URI} !^/assets/
+  RewriteRule ^ index.php [L]
+  # Authorization ヘッダーを PHP に渡す（さくらでは必要）
+  RewriteCond %{HTTP:Authorization} ^(.+)$
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
+</IfModule>
+
+# 設定ファイルなどを、念のためWebから見えなくする
+<FilesMatch "\.(sql|md|log|ini|php~|bak)$">
+  Require all denied
+</FilesMatch>

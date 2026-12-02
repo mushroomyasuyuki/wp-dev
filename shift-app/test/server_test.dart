@@ -1,0 +1,210 @@
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shift_app/app_state.dart';
+import 'package:shift_app/models.dart';
+import 'package:shift_app/scheduler.dart';
+import 'package:shift_app/server_client.dart';
+import 'package:shift_app/server_sync.dart';
+import 'package:shift_app/templates.dart';
+
+import 'support/php_server.dart';
+
+void main() {
+  group('サーバーのURL・キーの確認', () {
+    test('https のURLだけ受け付ける', () {
+      expect(normalizeServerUrl('https://shift.example.jp'), isNotNull);
+      expect(normalizeServerUrl('https://shift.example.jp/'), Uri.parse('https://shift.example.jp'));
+      expect(normalizeServerUrl('https://example.jp/shift/'), Uri.parse('https://example.jp/shift'));
+      expect(normalizeServerUrl('  https://shift.example.jp  '), isNotNull);
+    });
+    test('http・手がかりのあるURL・IPアドレス・空はすべて断る', () {
+      for (final bad in [
+        '', 'shift.example.jp', 'http://shift.example.jp', 'ftp://x.jp', 'https://', 'https://user:pw@shift.example.jp',
+        'https://shift.example.jp?a=1', 'https://shift.example.jp#x', 'https://192.168.0.1', 'https://127.0.0.1:8080',
+        'javascript:alert(1)', 'https://${'a' * 300}.jp',
+      ]) {
+        expect(normalizeServerUrl(bad), isNull, reason: bad);
+      }
+    });
+    test('接続キーの形（43文字）', () {
+      expect(isValidServerKey('a' * 43), isTrue);
+      expect(isValidServerKey('a' * 42), isFalse);
+      expect(isValidServerKey('${'a' * 42}!'), isFalse);
+      expect(isValidServerKey(' ${'a' * 42}'), isFalse);
+    });
+    test('https でないサーバーには、そもそもつながない（テスト用の例外を除く）', () async {
+      final c = ServerClient(Uri.parse('http://127.0.0.1:9'), 'a' * 43);
+      await expectLater(c.connect(), throwsA(isA<ServerException>()));
+    });
+  });
+
+  group('アプリ ⇄ 本物のサーバー（PHP + MariaDB）', () {
+    late PhpServer server;
+    late String key;
+
+    setUpAll(() async {
+      server = await PhpServer.start();
+    });
+    // 各テストを、まっさらなデータで始める（前のテストの影響を受けない）。
+    setUp(() async {
+      await server.reset();
+      key = await server.setup('テスト食堂');
+    });
+    tearDownAll(() async => server.stop());
+
+    Future<AppState> newApp() async {
+      SharedPreferences.setMockInitialValues({});
+      final st = AppState()..keyStore = MemoryKeyStore();
+      st.clock = () => DateTime(2026, 12, 2, 10, 0);
+      await st.load();
+      applyTemplate(st.data, templates.first, 'テスト食堂');
+      st.data.store!.closedWeekdays = {3}; // 水曜
+      for (final n in ['やす', 'ゆき', 'たろう']) {
+        st.data.staff.add(Staff(id: st.data.newId('s'), name: n));
+      }
+      return st;
+    }
+
+    // st.sync は本番と同じ。テストのときだけ http を許す。
+    ServerSync syncOf(AppState st) => ServerSync(st, allowHttpForTests: true);
+
+    test('接続：まちがったキー・URLは、日本語の説明で断られる', () async {
+      final st = await newApp();
+      final sync = syncOf(st);
+      await expectLater(sync.connect(server.baseUrl, 'a' * 43), throwsA(predicate<ServerException>((e) => e.message.contains('接続キー'))));
+      await expectLater(sync.connect('http://127.0.0.1:9', key), throwsA(isA<ServerException>()));
+      await expectLater(sync.connect(server.baseUrl, 'short'), throwsA(predicate<ServerException>((e) => e.message.contains('形'))));
+      expect(sync.connected, isFalse);
+      expect(st.serverKey, isNull);
+    });
+
+    test('通し：接続 → スタッフ登録 → 月の登録 → スタッフが提出 → 取り込み → 自動作成 → 確定の公開 → 取り消し', () async {
+      final st = await newApp();
+      final sync = syncOf(st);
+
+      // 接続（キーは安全な保管場所へ、URLは設定へ）
+      final name = await sync.connect(server.baseUrl, key);
+      expect(name, 'テスト食堂');
+      expect(sync.connected, isTrue);
+      expect(st.serverKey, key);
+      expect(st.data.serverUrl, server.baseUrl);
+      expect(jsonOfData(st), isNot(contains(key)), reason: '接続キーは、端末の保存データ（JSON）に入らない');
+
+      // スタッフの登録 → 専用リンクのトークンが戻る
+      await sync.syncStaff();
+      expect(st.data.staffTokens.length, 3);
+      expect(st.data.staffTokens.values.toSet().length, 3);
+      final yasu = st.data.staff[0];
+      final yuki = st.data.staff[1];
+      final link = sync.linkFor(yasu.id)!;
+      expect(link.toString(), startsWith('${server.baseUrl}/s/'));
+
+      // 月（来月＝2027年1月）を送る
+      final p = st.currentPeriod();
+      expect((p.year, p.month), (2027, 1));
+      p.deadline = DateTime(2026, 12, 20);
+      await sync.syncPeriod(p);
+
+      // スタッフがページを開く（祝日・休業日が反映されている）
+      final token = st.data.staffTokens[yasu.id]!;
+      final page = await server.getPage(token);
+      expect(page, contains('やすさんのページ'));
+      expect(page, contains('元日'));
+      expect(page, contains('成人の日'));
+      expect(page, contains('12/20'));
+
+      // スタッフが提出（ブラウザの代わり）
+      final r1 = await server.submitAsStaff(token, p.id, {'1': 1, '2': 2, '4': 3, '5': 1}, note: '1/15は18時まで');
+      expect(r1['ok'], isTrue);
+      await server.submitAsStaff(st.data.staffTokens[yuki.id]!, p.id, {'1': 1, '2': 1, '4': 1, '5': 1});
+
+      // 取り込み
+      final n = await sync.pullAvailability(p);
+      expect(n, 2);
+      expect(p.availability[yasu.id], {1: Avail.ok, 2: Avail.maybe, 4: Avail.ng, 5: Avail.ok});
+      expect(p.submitted, {yasu.id, yuki.id});
+      expect(p.notes[yasu.id], '1/15は18時まで');
+      expect(p.availability[st.data.staff[2].id], isNull, reason: '提出していない人は、取り込まれない');
+
+      // 自動作成 → 確定 → 公開
+      final result = generateSchedule(st.data, p);
+      p.assignments = result.assignments;
+      p.status = PeriodStatus.published;
+      await sync.publish(p);
+      final after = await server.getPage(token);
+      expect(after, contains('1月のシフト（確定）'));
+      expect(after, contains('早番'));
+      expect(after, contains('全員の表を見る'));
+      // 全員の表を見せない設定
+      st.data.allowStaffViewAll = false;
+      await sync.publish(p);
+      expect(await server.getPage(token), isNot(contains('全員の表を見る')));
+
+      // 取り消し：スタッフのページから、確定シフトが消える
+      p.status = PeriodStatus.draft;
+      await sync.syncPeriod(p);
+      final back = await server.getPage(token);
+      expect(back, isNot(contains('1月のシフト（確定）')));
+      expect(back, contains('1月分の希望を入力'));
+
+      // リンクの作り直し：古いリンクは使えなくなる
+      final old = st.data.staffTokens[yasu.id]!;
+      await sync.regenerateLink(yasu.id);
+      expect(st.data.staffTokens[yasu.id], isNot(old));
+      expect(await server.getPage(old), contains('ページが見つかりません'));
+      expect(await server.getPage(st.data.staffTokens[yasu.id]!), contains('やすさんのページ'));
+
+      // スタッフの削除：リンクが使えなくなり、端末の記録も消える
+      final yukiToken = st.data.staffTokens[yuki.id]!;
+      await sync.removeStaff(yuki.id);
+      expect(st.data.staffTokens.containsKey(yuki.id), isFalse);
+      expect(await server.getPage(yukiToken), contains('ページが見つかりません'));
+
+      // 接続をやめる：端末のキーとリンクの記録が消える
+      await sync.disconnect();
+      expect(sync.connected, isFalse);
+      expect(st.serverKey, isNull);
+      expect(st.data.serverUrl, isNull);
+      expect(st.data.staffTokens, isEmpty);
+    });
+
+    test('送らないもの：時給・PIN・打刻・連絡先は、サーバーに存在しない', () async {
+      final st = await newApp();
+      final sync = syncOf(st);
+      await sync.connect(server.baseUrl, key);
+      st.data.staff[0].pinHash = 'SECRETHASH';
+      st.data.records.add(TimeRecord(id: 'r', staffId: st.data.staff[0].id, inAt: DateTime(2027, 1, 4, 9), outAt: DateTime(2027, 1, 4, 15)));
+      await sync.syncStaff();
+      await sync.syncPeriod(st.currentPeriod());
+      final c = sync.client!;
+      // サーバーが返す範囲に、PINなどの語がないこと（取り込みの返事の全文）
+      final subs = await c.getAvailability(st.currentPeriod().id);
+      expect(subs, isEmpty);
+      final dump = await PhpServerDump.tables(server);
+      expect(dump, isNot(contains('SECRETHASH')));
+      expect(dump, isNot(contains('pin')));
+      expect(dump, isNot(contains('records')));
+    });
+
+    test('通信できないとき（サーバーが止まっている）は、日本語の説明で失敗する', () async {
+      final c = ServerClient(Uri.parse('http://127.0.0.1:9'), 'a' * 43, allowHttp: true, timeout: const Duration(seconds: 3));
+      await expectLater(c.connect(), throwsA(predicate<ServerException>((e) => e.message.contains('つながりません'))));
+    });
+  });
+}
+
+String jsonOfData(AppState st) => st.data.toJson().toString();
+
+/// サーバー側のテーブルの列名を一覧にして返す（個人情報の列がないことの確認用）。
+class PhpServerDump {
+  static Future<String> tables(PhpServer s) async {
+    final dsn = 'mysql:unix_socket=/tmp/claude-0/mdb/sock;dbname=shifttest;charset=utf8mb4';
+    final r = await Process.run('php', [
+      '-r',
+      "\$p=new PDO('$dsn','shift','testpass');\$o='';"
+          "foreach(\$p->query('SHOW TABLES') as \$t){\$n=\$t[0];\$o.=\$n.':';foreach(\$p->query('SHOW COLUMNS FROM '.\$n) as \$c)\$o.=\$c['Field'].',';\$o.=\"\\n\";}echo strtolower(\$o);"
+    ]);
+    return r.stdout as String;
+  }
+}

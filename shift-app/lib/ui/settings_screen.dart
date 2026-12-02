@@ -6,9 +6,10 @@ import '../scheduler.dart';
 import 'common.dart';
 import 'holiday_settings.dart';
 import 'pin_flows.dart';
+import 'server_settings.dart';
 import 'shift_type_editor.dart';
 
-const appVersion = '0.2.0';
+const appVersion = '0.3.0';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {
@@ -62,6 +63,9 @@ class SettingsScreen extends StatelessWidget {
             const SizedBox(height: 16),
             const SectionLabel('給与（休日出勤の扱い）'),
             HolidayPayEditor(store: store, onChanged: () => state.update((_) {})),
+            const SizedBox(height: 16),
+            const SectionLabel('サーバーとの連携（スタッフのページ）'),
+            const ServerCard(),
             const SizedBox(height: 16),
             const SectionLabel('打刻（タイムカード）'),
             CardBox(

@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shift_app/app_state.dart';
 import 'package:shift_app/main.dart';
 import 'package:shift_app/models.dart';
+import 'package:shift_app/server_sync.dart';
 import 'package:shift_app/ui/common.dart';
 import 'package:shift_app/ui/day_edit_screen.dart';
 import 'package:shift_app/ui/export_image_screen.dart';
@@ -20,7 +21,7 @@ void main() {
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
 
-    final state = AppState();
+    final state = AppState()..keyStore = MemoryKeyStore();
     await state.load();
     await tester.pumpWidget(AppScope(state: state, child: const ShiftApp()));
     await tester.pumpAndSettle();

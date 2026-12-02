@@ -1,0 +1,186 @@
+// アプリとサーバーのやりとり。端末のデータの「正」は端末側にあり、サーバーには、スタッフのページに必要な分だけを送る。
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'app_state.dart';
+import 'holidays.dart';
+import 'models.dart';
+import 'scheduler.dart';
+import 'server_client.dart';
+
+/// 接続キーの保管場所。実際のアプリでは Android の安全な領域（Keystore）を使う。
+abstract class KeyStore {
+  Future<String?> read();
+  Future<void> write(String key);
+  Future<void> delete();
+}
+
+class SecureKeyStore implements KeyStore {
+  static const _name = 'server_key_v1';
+  final _s = const FlutterSecureStorage();
+
+  @override
+  Future<String?> read() async {
+    try {
+      return await _s.read(key: _name);
+    } catch (_) {
+      return null; // 読めなければ、未接続として扱う
+    }
+  }
+
+  @override
+  Future<void> write(String key) => _s.write(key: _name, value: key);
+
+  @override
+  Future<void> delete() => _s.delete(key: _name);
+}
+
+/// テスト用（メモリの中だけ）。
+class MemoryKeyStore implements KeyStore {
+  String? value;
+  @override
+  Future<String?> read() async => value;
+  @override
+  Future<void> write(String key) async => value = key;
+  @override
+  Future<void> delete() async => value = null;
+}
+
+class ServerSync {
+  ServerSync(this.state, {this.allowHttpForTests = false});
+  final AppState state;
+  final bool allowHttpForTests;
+
+  AppData get _d => state.data;
+
+  /// つながっているときの通信相手。未接続なら null。
+  ServerClient? get client {
+    final url = _d.serverUrl;
+    final key = state.serverKey;
+    if (url == null || key == null) return null;
+    final base = normalizeServerUrl(url, allowHttp: allowHttpForTests);
+    if (base == null) return null;
+    return ServerClient(base, key, allowHttp: allowHttpForTests);
+  }
+
+  bool get connected => client != null;
+
+  /// URLと接続キーを確かめて、保存する。成功したら、サーバー側のお店の名前を返す。
+  Future<String> connect(String urlInput, String keyInput) async {
+    final base = normalizeServerUrl(urlInput, allowHttp: allowHttpForTests);
+    if (base == null) {
+      throw ServerException('サーバーのURLの形がちがいます。「https://」から始まるURLを入れてください。');
+    }
+    final key = keyInput.trim();
+    if (!isValidServerKey(key)) {
+      throw ServerException('接続キーの形がちがいます。サーバーの初期設定で出た、43文字のキーを貼り付けてください。');
+    }
+    final name = await ServerClient(base, key, allowHttp: allowHttpForTests).connect();
+    await state.setServerKey(key);
+    await state.update((d) => d.serverUrl = base.toString());
+    return name;
+  }
+
+  /// 接続をやめる。端末にあるキーと、専用リンクの記録を消す（サーバー側のデータは、そのまま残る）。
+  Future<void> disconnect() async {
+    await state.setServerKey(null);
+    await state.update((d) {
+      d.serverUrl = null;
+      d.staffTokens.clear();
+    });
+  }
+
+  /// スタッフの一覧を送り、新しく作られた専用リンクのトークンを受け取って保存する。
+  Future<void> syncStaff() async {
+    final c = client;
+    if (c == null) return;
+    final tokens = await c.putStaff([for (final s in _d.staff) (id: s.id, name: s.name, active: s.active)]);
+    if (tokens.isNotEmpty) {
+      await state.update((d) => d.staffTokens.addAll(tokens));
+    }
+  }
+
+  Future<void> removeStaff(String staffId) async {
+    final c = client;
+    await state.update((d) => d.staffTokens.remove(staffId));
+    if (c != null) await c.deleteStaff(staffId);
+  }
+
+  Future<void> regenerateLink(String staffId) async {
+    final c = client;
+    if (c == null) throw ServerException('サーバーにつながっていません。');
+    final t = await c.regenerateToken(staffId);
+    await state.update((d) => d.staffTokens[staffId] = t);
+  }
+
+  /// スタッフに送るリンク。未接続や、まだトークンがないスタッフは null。
+  Uri? linkFor(String staffId) {
+    final c = client;
+    final t = _d.staffTokens[staffId];
+    if (c == null || t == null) return null;
+    return c.staffLink(t);
+  }
+
+  /// 月の情報（休業日・祝日・締切）を送る。確定済みなら published、それ以外は collecting（希望の受付中）。
+  Future<void> syncPeriod(Period p) async {
+    final c = client;
+    if (c == null) return;
+    await c.putPeriod(
+      p.id,
+      year: p.year,
+      month: p.month,
+      status: p.status == PeriodStatus.published ? 'published' : 'collecting',
+      deadline: p.deadline == null ? null : _ymd(p.deadline!),
+      allowViewAll: _d.allowStaffViewAll,
+      days: [
+        for (var day = 1; day <= p.daysInMonth; day++)
+          (day: day, closed: isClosed(_d, p, day), holiday: holidayName(p.date(day))),
+      ],
+    );
+  }
+
+  /// スタッフがサーバーで出した希望を、取り込む。取り込んだ人数を返す。
+  /// その人の希望は、サーバーの内容に置き換わる。
+  Future<int> pullAvailability(Period p) async {
+    final c = client;
+    if (c == null) throw ServerException('サーバーにつながっていません。');
+    final subs = await c.getAvailability(p.id);
+    var n = 0;
+    await state.update((d) {
+      for (final s in subs) {
+        if (d.staffById(s.staffId) == null) continue;
+        p.availability[s.staffId] = {
+          for (final e in s.days.entries) if (e.key <= p.daysInMonth) e.key: Avail.values[e.value - 1],
+        };
+        p.submitted.add(s.staffId);
+        final note = cleanText(s.note, max: 200);
+        if (note.isEmpty) {
+          p.notes.remove(s.staffId);
+        } else {
+          p.notes[s.staffId] = note;
+        }
+        n++;
+      }
+    });
+    return n;
+  }
+
+  /// 確定したシフトを、スタッフのページに公開する。
+  Future<void> publish(Period p) async {
+    final c = client;
+    if (c == null) return;
+    await syncStaff();
+    await syncPeriod(p);
+    await c.putSchedule(
+      p.id,
+      types: [for (final t in _d.shiftTypes) (id: t.id, name: t.name, start: t.startMin % 1440, end: t.endMin % 1440, color: t.colorIndex % 4)],
+      assignments: [
+        for (final a in p.assignments)
+          if (_d.staffById(a.staffId) != null && _d.staffById(a.staffId)!.active && _d.typeById(a.shiftTypeId) != null)
+            (day: a.day, staff: a.staffId, type: a.shiftTypeId),
+      ],
+    );
+  }
+
+  static String _ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+}

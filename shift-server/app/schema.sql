@@ -1,0 +1,70 @@
+-- シフト作成アプリ サーバー側のテーブル（MySQL 5.7 以上 / MariaDB 10.3 以上、文字コードは utf8mb4）
+-- 保存する個人情報は、スタッフの表示名・希望・確定シフトだけ（時給・PIN・打刻・連絡先は預からない）。
+
+CREATE TABLE IF NOT EXISTS stores (
+  id              INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  name            VARCHAR(60)  NOT NULL,
+  key_hash        CHAR(64)     NOT NULL,          -- 店長の接続キーのハッシュ（キーそのものは保存しない）
+  created_at      DATETIME     NOT NULL,
+  UNIQUE KEY uq_stores_key (key_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS staff (
+  id              INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  store_id        INT UNSIGNED NOT NULL,
+  ext_id          VARCHAR(40)  NOT NULL,          -- アプリ側のスタッフID
+  name            VARCHAR(40)  NOT NULL,
+  token_hash      CHAR(64)     NOT NULL,          -- 専用リンクのトークンのハッシュ
+  active          TINYINT(1)   NOT NULL DEFAULT 1,
+  created_at      DATETIME     NOT NULL,
+  revoked_at      DATETIME     NULL,
+  UNIQUE KEY uq_staff_ext (store_id, ext_id),
+  UNIQUE KEY uq_staff_token (token_hash),
+  CONSTRAINT fk_staff_store FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS periods (
+  id              INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  store_id        INT UNSIGNED NOT NULL,
+  ext_id          VARCHAR(40)  NOT NULL,
+  year            SMALLINT     NOT NULL,
+  month           TINYINT      NOT NULL,
+  status          ENUM('collecting','draft','published') NOT NULL,
+  deadline        DATE         NULL,              -- この日の終わりまで希望を出せる（日本時間）
+  days_json       MEDIUMTEXT   NOT NULL,          -- 日ごとの休業・祝日名（アプリが決めた内容）
+  schedule_json   MEDIUMTEXT   NULL,              -- 確定したシフト（published のときだけ）
+  allow_view_all  TINYINT(1)   NOT NULL DEFAULT 1,
+  published_at    DATETIME     NULL,
+  updated_at      DATETIME     NOT NULL,
+  UNIQUE KEY uq_periods_ext (store_id, ext_id),
+  KEY ix_periods_ym (store_id, year, month),
+  CONSTRAINT fk_periods_store FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS availability (
+  period_id       INT UNSIGNED NOT NULL,
+  staff_id        INT UNSIGNED NOT NULL,
+  day             TINYINT UNSIGNED NOT NULL,
+  value           TINYINT UNSIGNED NOT NULL,      -- 1=○ 2=△ 3=×
+  PRIMARY KEY (period_id, staff_id, day),
+  CONSTRAINT fk_av_period FOREIGN KEY (period_id) REFERENCES periods(id) ON DELETE CASCADE,
+  CONSTRAINT fk_av_staff  FOREIGN KEY (staff_id)  REFERENCES staff(id)   ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS submissions (
+  period_id       INT UNSIGNED NOT NULL,
+  staff_id        INT UNSIGNED NOT NULL,
+  note            VARCHAR(200) NOT NULL DEFAULT '',
+  submitted_at    DATETIME     NOT NULL,
+  PRIMARY KEY (period_id, staff_id),
+  CONSTRAINT fk_sub_period FOREIGN KEY (period_id) REFERENCES periods(id) ON DELETE CASCADE,
+  CONSTRAINT fk_sub_staff  FOREIGN KEY (staff_id)  REFERENCES staff(id)   ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 総当たり・連打を防ぐための、アクセス回数の記録（古いものは自動で消す）
+CREATE TABLE IF NOT EXISTS rate_limits (
+  bucket          CHAR(64)     NOT NULL,          -- 回数を数える相手（IPやトークンのハッシュ）と用途
+  window_start    INT UNSIGNED NOT NULL,          -- 区切りの開始（UNIX秒）
+  hits            INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (bucket, window_start)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

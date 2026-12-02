@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../models.dart';
 import '../scheduler.dart';
+import '../server_client.dart';
 import 'common.dart';
 
 /// 希望の入力（S09 の回収状況に相当）。
-/// v0.1 では、店長がスタッフから聞いた希望を入力する。スタッフ用のWeb入力（W01）はサーバー版で提供する。
+/// サーバーにつなぐと、スタッフが自分のスマホで希望を入れられる（専用リンク）。つながないときは、店長が代わりに入れる。
 class AvailabilityScreen extends StatelessWidget {
   const AvailabilityScreen({super.key});
 
@@ -22,6 +24,7 @@ class AvailabilityScreen extends StatelessWidget {
           children: [
             if (p.status == PeriodStatus.published)
               const Padding(padding: EdgeInsets.only(bottom: 12), child: Notice('この月は確定済みです。希望を変えても、確定したシフトは変わりません。')),
+            _ServerPanel(period: p),
             const Text('スタッフを選んで、出られる日を入力します。', style: TextStyle(fontSize: 13, color: C.muted)),
             const SizedBox(height: 12),
             for (final s in staff)
@@ -32,7 +35,11 @@ class AvailabilityScreen extends StatelessWidget {
                   child: ListTile(
                     minVerticalPadding: 12,
                     title: Text(s.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: Text(_summary(p, s.id), style: const TextStyle(fontSize: 12, color: C.muted)),
+                    subtitle: Text(
+                      '${_summary(p, s.id)}${p.notes[s.id] == null ? '' : '\nひとこと：${p.notes[s.id]}'}',
+                      style: const TextStyle(fontSize: 12, color: C.muted, height: 1.5),
+                    ),
+                    isThreeLine: p.notes[s.id] != null,
                     trailing: p.submitted.contains(s.id) ? const Pill('入力済み', bg: C.okBg, fg: C.okText) : const Pill('未入力', bg: C.warnBg, fg: C.warnText),
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AvailabilityEditScreen(staff: s))),
                   ),
@@ -76,6 +83,180 @@ class AvailabilityScreen extends StatelessWidget {
     final ng = m.values.where((v) => v == Avail.ng).length;
     if (m.isEmpty) return 'まだ入力がありません';
     return '○$ok日・△$maybe日・×$ng日';
+  }
+}
+
+/// サーバーとの連携の部分：スタッフ用リンク、締切、希望の取り込み。
+class _ServerPanel extends StatefulWidget {
+  const _ServerPanel({required this.period});
+  final Period period;
+
+  @override
+  State<_ServerPanel> createState() => _ServerPanelState();
+}
+
+class _ServerPanelState extends State<_ServerPanel> {
+  bool busy = false;
+  String? error;
+  String? info;
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    final sync = AppScope.of(context).sync;
+    if (sync.connected && widget.period.status != PeriodStatus.published) {
+      // 画面を開いたら、スタッフと月の情報を、そっと最新にしておく（失敗しても、画面は使える）。
+      WidgetsBinding.instance.addPostFrameCallback((_) => _run(() async {
+            await sync.syncStaff();
+            await sync.syncPeriod(widget.period);
+          }, quiet: true));
+    }
+  }
+
+  Future<void> _run(Future<void> Function() job, {bool quiet = false, String? done}) async {
+    if (!mounted) return;
+    setState(() {
+      busy = true;
+      if (!quiet) {
+        error = null;
+        info = null;
+      }
+    });
+    try {
+      await job();
+      if (mounted && done != null) setState(() => info = done);
+    } on ServerException catch (e) {
+      if (mounted && !quiet) setState(() => error = e.message);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _pickDeadline() async {
+    final state = AppScope.of(context);
+    final p = widget.period;
+    final today = state.clock();
+    final initial = p.deadline ?? DateTime(today.year, today.month, today.day).add(const Duration(days: 7));
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial.isBefore(today) ? today : initial,
+      firstDate: DateTime(today.year, today.month, today.day),
+      lastDate: DateTime(today.year + 1, 12, 31),
+      helpText: '希望を出せる最後の日',
+    );
+    if (picked == null || !mounted) return;
+    await state.update((_) => p.deadline = picked);
+    await _run(() => state.sync.syncPeriod(p), done: '締切を ${picked.month}/${picked.day} にしました。');
+  }
+
+  Future<void> _clearDeadline() async {
+    final state = AppScope.of(context);
+    await state.update((_) => widget.period.deadline = null);
+    await _run(() => state.sync.syncPeriod(widget.period), done: '締切をなくしました。');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final sync = state.sync;
+    final p = widget.period;
+    if (!sync.connected) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Notice('サーバーにつなぐと、スタッフが自分のスマホ（アプリなし）で希望を入れられます。設定の「サーバーとの連携」から、つないでください。', kind: NoticeKind.info),
+      );
+    }
+    final links = [
+      for (final s in state.data.activeStaff)
+        if (sync.linkFor(s.id) != null) s,
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: CardBox(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('スタッフのページ', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            const Text('スタッフごとの専用リンクを、1人ずつ送ってください（メッセージ、メールなど、好きなアプリで）。グループにまとめて貼ると、他の人のリンクが見えてしまいます。',
+                style: TextStyle(fontSize: 12, color: C.muted, height: 1.6)),
+            const SizedBox(height: 10),
+            if (p.status != PeriodStatus.published) ...[
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('締切（任意）', style: TextStyle(fontSize: 14)),
+                subtitle: Text(p.deadline == null ? 'なし' : '${p.deadline!.month}/${p.deadline!.day} の終わりまで', style: const TextStyle(fontSize: 12)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (p.deadline != null) IconButton(tooltip: '締切をなくす', icon: const Icon(Icons.close), onPressed: busy ? null : _clearDeadline),
+                    IconButton(tooltip: '締切を決める', icon: const Icon(Icons.edit_calendar_outlined), onPressed: busy ? null : _pickDeadline),
+                  ],
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => _run(() async {
+                          await sync.syncStaff();
+                          await sync.syncPeriod(p);
+                          final n = await sync.pullAvailability(p);
+                          if (mounted) setState(() => info = n == 0 ? 'まだ、サーバーに出された希望はありません。' : '$n人分の希望を取り込みました。');
+                        }),
+                icon: const Icon(Icons.cloud_download_outlined),
+                label: Text(busy ? '通信しています…' : 'サーバーから希望を取り込む'),
+              ),
+              const SizedBox(height: 4),
+              const Text('取り込むと、その人の希望は、サーバーの内容に置き換わります。', style: TextStyle(fontSize: 11, color: C.muted)),
+            ],
+            const SizedBox(height: 8),
+            const SectionLabel('専用リンクを送る'),
+            if (links.isEmpty)
+              const Text('リンクがまだありません。スタッフを登録してください。', style: TextStyle(fontSize: 12, color: C.muted))
+            else
+              for (final s in links)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(s.name),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: '${s.name}さんにリンクを送る',
+                        icon: const Icon(Icons.ios_share),
+                        onPressed: () {
+                          final url = sync.linkFor(s.id);
+                          if (url == null) return;
+                          SharePlus.instance.share(ShareParams(
+                            text: '${state.data.store!.name}の${p.month}月のシフトです。${s.name}さん専用のリンクです。希望の入力や、確定したシフトの確認は、ここからできます。'
+                                '他の人には教えないでください。\n$url',
+                          ));
+                        },
+                      ),
+                      IconButton(
+                        tooltip: '${s.name}さんのリンクを作り直す',
+                        icon: const Icon(Icons.autorenew),
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                final ok = await confirmDialog(context, '${s.name}さんのリンクを作り直しますか？', '古いリンクは、すぐに使えなくなります。新しいリンクを、もう一度送ってください。', ok: '作り直す', danger: true);
+                                if (!ok) return;
+                                await _run(() => sync.regenerateLink(s.id), done: '${s.name}さんのリンクを作り直しました。');
+                              },
+                      ),
+                    ],
+                  ),
+                ),
+            if (error != null) ...[const SizedBox(height: 8), Notice(error!, kind: NoticeKind.bad)],
+            if (info != null) ...[const SizedBox(height: 8), Notice(info!, kind: NoticeKind.ok)],
+          ],
+        ),
+      ),
+    );
   }
 }
 

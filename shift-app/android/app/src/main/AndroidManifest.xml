@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- サーバー（スタッフのページ）との通信だけに使う。通信は https のみ。 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="シフト作成"
         android:name="${applicationName}"
@@ -6,7 +8,8 @@
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config">
         <activity
             android:name=".MainActivity"
             android:exported="true"

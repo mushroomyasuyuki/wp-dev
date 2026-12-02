@@ -1,0 +1,396 @@
+<?php
+declare(strict_types=1);
+
+// スタッフが開くページ（専用リンク）。希望の入力（W01）と、確定シフトの閲覧（W03）。
+// ログインや登録は要らない。URLの中の長いトークンが、本人であることの証明になる。
+
+namespace ShiftServer;
+
+const WEEK_LABELS = ['日', '月', '火', '水', '木', '金', '土'];
+const TYPE_PALETTE_CLASS = ['t0', 't1', 't2', 't3'];
+
+/** @return array<string,mixed>|null */
+function findStaffByToken(string $token): ?array
+{
+    if (!isValidToken($token)) {
+        return null;
+    }
+    $st = db()->prepare('SELECT s.id, s.store_id, s.ext_id, s.name, st.name AS store_name
+                         FROM staff s JOIN stores st ON st.id = s.store_id
+                         WHERE s.token_hash = ? AND s.active = 1');
+    $st->execute([hashToken($token)]);
+    $row = $st->fetch();
+    return $row ?: null;
+}
+
+function notFoundPage(): never
+{
+    http_response_code(404);
+    securityHeaders(true);
+    header('Content-Type: text/html; charset=utf-8');
+    echo pageShell('ページが見つかりません', '<main class="wrap"><h1>ページが見つかりません</h1><p>このリンクは、使えなくなっています。お店の人に、新しいリンクをもらってください。</p></main>');
+    exit;
+}
+
+function pageShell(string $title, string $body, string $storeName = ''): string
+{
+    return '<!doctype html><html lang="ja"><head><meta charset="utf-8">'
+        . '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
+        . '<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">'
+        . '<title>' . h($title) . '</title>'
+        . '<link rel="stylesheet" href="/assets/style.css"></head><body>' . $body
+        . '<script src="/assets/staff.js" defer></script></body></html>';
+}
+
+/** @return list<array{d:int,closed:bool,holiday:?string}> */
+function decodeDays(string $json): array
+{
+    $a = json_decode($json, true);
+    return is_array($a) ? $a : [];
+}
+
+function dayInfo(array $days, int $d): array
+{
+    foreach ($days as $x) {
+        if ((int) $x['d'] === $d) {
+            return $x;
+        }
+    }
+    return ['d' => $d, 'closed' => false, 'holiday' => null];
+}
+
+/** 日曜はじまりの月カレンダーの並び（空欄は null）。 */
+function monthCells(int $year, int $month): array
+{
+    $first = (int) (new \DateTimeImmutable(sprintf('%04d-%02d-01', $year, $month)))->format('w');
+    $cells = array_fill(0, $first, null);
+    for ($d = 1; $d <= daysInMonth($year, $month); $d++) {
+        $cells[] = $d;
+    }
+    while (count($cells) % 7 !== 0) {
+        $cells[] = null;
+    }
+    return $cells;
+}
+
+function weekdayOf(int $year, int $month, int $d): int
+{
+    return (int) (new \DateTimeImmutable(sprintf('%04d-%02d-%02d', $year, $month, $d)))->format('w');
+}
+
+function dateClass(int $wd, ?string $holiday): string
+{
+    if ($holiday !== null || $wd === 0) {
+        return 'sun';
+    }
+    return $wd === 6 ? 'sat' : '';
+}
+
+function hhmm(int $m): string
+{
+    return intdiv($m, 60) . ':' . str_pad((string) ($m % 60), 2, '0', STR_PAD_LEFT);
+}
+
+function weekHeader(): string
+{
+    $h = '<div class="week-head">';
+    foreach (WEEK_LABELS as $i => $w) {
+        $h .= '<div class="' . ($i === 0 ? 'sun' : ($i === 6 ? 'sat' : '')) . '">' . $w . '</div>';
+    }
+    return $h . '</div>';
+}
+
+/** 希望の入力（W01）。 */
+function renderAvailability(array $staff, array $p): string
+{
+    $year = (int) $p['year'];
+    $month = (int) $p['month'];
+    $days = decodeDays((string) $p['days_json']);
+    $pdo = db();
+    $av = $pdo->prepare('SELECT day, value FROM availability WHERE period_id = ? AND staff_id = ?');
+    $av->execute([$p['id'], $staff['id']]);
+    $cur = [];
+    foreach ($av->fetchAll() as $r) {
+        $cur[(int) $r['day']] = (int) $r['value'];
+    }
+    $sub = $pdo->prepare('SELECT note, submitted_at FROM submissions WHERE period_id = ? AND staff_id = ?');
+    $sub->execute([$p['id'], $staff['id']]);
+    $submitted = $sub->fetch();
+
+    $deadline = $p['deadline'] ? (string) $p['deadline'] : null;
+    $over = $deadline !== null && now()->format('Y-m-d') > $deadline;
+    $marks = [0 => '–', 1 => '○', 2 => '△', 3 => '×'];
+    $labels = [0 => '未入力', 1 => '出られる', 2 => '迷う', 3 => '出られない'];
+
+    $html = '<section class="card" data-period="' . h((string) $p['ext_id']) . '" data-year="' . $year . '" data-month="' . $month . '">';
+    $html .= '<h2>' . $month . '月分の希望を入力</h2>';
+    if ($deadline !== null) {
+        $html .= '<p class="muted">締切：' . (int) substr($deadline, 5, 2) . '/' . (int) substr($deadline, 8, 2) . ' の終わりまで' . ($over ? '（締切を過ぎました）' : '') . '</p>';
+    }
+    if ($submitted) {
+        $html .= '<p class="ok" role="status">提出済みです（' . h(substr((string) $submitted['submitted_at'], 5, 11)) . '）。締切までは、何度でも直せます。</p>';
+    }
+    if ($over) {
+        $html .= '<p class="warn">締切を過ぎたので、入力できません。変えたいときは、お店の人に伝えてください。</p>';
+    }
+    $html .= '<div class="quick">';
+    $html .= '<button type="button" class="btn ghost" data-action="all-ok"' . ($over ? ' disabled' : '') . '>全部 ○</button>';
+    $html .= '<button type="button" class="btn ghost" data-action="weekend-ng"' . ($over ? ' disabled' : '') . '>土日だけ ×</button>';
+    $html .= '</div>';
+    $html .= '<div class="cal" role="group" aria-label="' . $month . '月のカレンダー">' . weekHeader() . '<div class="week-grid">';
+    foreach (monthCells($year, $month) as $d) {
+        if ($d === null) {
+            $html .= '<div class="cell blank"></div>';
+            continue;
+        }
+        $info = dayInfo($days, $d);
+        $wd = weekdayOf($year, $month, $d);
+        $cls = dateClass($wd, $info['holiday'] ?? null);
+        if (!empty($info['closed'])) {
+            $html .= '<div class="cell closed"><span class="n ' . $cls . '">' . $d . '</span><span class="mk">休</span></div>';
+            continue;
+        }
+        $v = $cur[$d] ?? 0;
+        $html .= '<button type="button" class="cell day v' . $v . '" data-day="' . $d . '" data-wd="' . $wd . '" data-v="' . $v . '"'
+            . ($over ? ' disabled' : '') . ' aria-label="' . $d . '日 ' . $labels[$v] . '">'
+            . '<span class="n ' . $cls . '">' . $d . '</span><span class="mk">' . $marks[$v] . '</span>'
+            . (($info['holiday'] ?? null) ? '<span class="hol">' . h((string) $info['holiday']) . '</span>' : '')
+            . '</button>';
+    }
+    $html .= '</div></div>';
+    $html .= '<p class="legend"><b>○</b> 出られる　<b>△</b> 迷う・条件つき　<b>×</b> 出られない</p>';
+    $html .= '<p class="muted small">日付をタップするたびに ○ → △ → × → 未入力 と切り替わります。未入力の日は「△」として扱われます。</p>';
+    $html .= '<label class="field">ひとこと（任意）<textarea id="note" rows="2" maxlength="200" placeholder="例：1/15は18時まで"' . ($over ? ' disabled' : '') . '>'
+        . h((string) ($submitted['note'] ?? '')) . '</textarea></label>';
+    $html .= '<button type="button" class="btn primary" data-action="submit"' . ($over ? ' disabled' : '') . '>この内容で提出する</button>';
+    $html .= '<p id="msg" class="msg" role="status" aria-live="polite"></p>';
+    return $html . '</section>';
+}
+
+/** 確定シフトの閲覧（W03）。 */
+function renderSchedule(array $staff, array $p): string
+{
+    $year = (int) $p['year'];
+    $month = (int) $p['month'];
+    $days = decodeDays((string) $p['days_json']);
+    $snap = json_decode((string) ($p['schedule_json'] ?? ''), true);
+    if (!is_array($snap)) {
+        return '';
+    }
+    $types = [];
+    foreach ($snap['types'] as $t) {
+        $types[$t['id']] = $t;
+    }
+    $mine = [];
+    foreach ($snap['assignments'] as $a) {
+        if ($a['staff'] === $staff['ext_id']) {
+            $mine[(int) $a['day']][] = $a;
+        }
+    }
+    $html = '<section class="card"><h2>' . $month . '月のシフト（確定）</h2>';
+    $html .= '<p class="stat"><b>' . count($mine) . '日</b> 出勤</p>';
+    $html .= '<div class="cal" role="group" aria-label="' . $month . '月の自分のシフト">' . weekHeader() . '<div class="week-grid">';
+    foreach (monthCells($year, $month) as $d) {
+        if ($d === null) {
+            $html .= '<div class="cell blank"></div>';
+            continue;
+        }
+        $info = dayInfo($days, $d);
+        $wd = weekdayOf($year, $month, $d);
+        $cls = dateClass($wd, $info['holiday'] ?? null);
+        if (!empty($info['closed'])) {
+            $html .= '<div class="cell closed"><span class="n ' . $cls . '">' . $d . '</span><span class="mk">休</span></div>';
+            continue;
+        }
+        if (isset($mine[$d])) {
+            $a = $mine[$d][0];
+            $t = $types[$a['type']];
+            $mark = mb_substr((string) $t['name'], 0, 1, 'UTF-8');
+            $html .= '<div class="cell work ' . TYPE_PALETTE_CLASS[(int) $t['color']] . '"><span class="n ' . $cls . '">' . $d . '</span><span class="mk">' . h($mark) . '</span></div>';
+        } else {
+            $html .= '<div class="cell off"><span class="n ' . $cls . '">' . $d . '</span>'
+                . (($info['holiday'] ?? null) ? '<span class="hol">' . h((string) $info['holiday']) . '</span>' : '') . '</div>';
+        }
+    }
+    $html .= '</div></div>';
+    $html .= '<p class="legend">';
+    foreach ($types as $t) {
+        $html .= '<span class="chip ' . TYPE_PALETTE_CLASS[(int) $t['color']] . '">' . h(mb_substr((string) $t['name'], 0, 1, 'UTF-8')) . '</span> '
+            . h((string) $t['name']) . ' ' . hhmm((int) $t['start']) . '〜' . hhmm((int) $t['end']) . '　';
+    }
+    $html .= '</p>';
+
+    if ($mine) {
+        $html .= '<h3>出勤日</h3><ul class="list">';
+        ksort($mine);
+        foreach ($mine as $d => $list) {
+            $wd = weekdayOf($year, $month, (int) $d);
+            $info = dayInfo($days, (int) $d);
+            foreach ($list as $a) {
+                $t = $types[$a['type']];
+                $html .= '<li><span class="' . dateClass($wd, $info['holiday'] ?? null) . '">' . $month . '/' . $d . '（' . WEEK_LABELS[$wd] . '）</span> '
+                    . h((string) $t['name']) . ' ' . hhmm((int) $t['start']) . '〜' . hhmm((int) $t['end']) . '</li>';
+            }
+        }
+        $html .= '</ul>';
+    } else {
+        $html .= '<p class="muted">この月は、出勤の予定がありません。</p>';
+    }
+
+    if ((int) $p['allow_view_all'] === 1) {
+        $st = db()->prepare('SELECT ext_id, name FROM staff WHERE store_id = ? AND active = 1 ORDER BY id');
+        $st->execute([$staff['store_id']]);
+        $names = [];
+        foreach ($st->fetchAll() as $r) {
+            $names[$r['ext_id']] = $r['name'];
+        }
+        $byStaff = [];
+        foreach ($snap['assignments'] as $a) {
+            $byStaff[$a['staff']][(int) $a['day']] = $a['type'];
+        }
+        $dim = daysInMonth($year, $month);
+        $html .= '<details class="all"><summary>全員の表を見る</summary><div class="table-scroll"><table><thead><tr><th>名前</th>';
+        for ($d = 1; $d <= $dim; $d++) {
+            $wd = weekdayOf($year, $month, $d);
+            $info = dayInfo($days, $d);
+            $html .= '<th class="' . dateClass($wd, $info['holiday'] ?? null) . '">' . $d . '<br>' . WEEK_LABELS[$wd] . '</th>';
+        }
+        $html .= '</tr></thead><tbody>';
+        foreach ($names as $ext => $name) {
+            $html .= '<tr' . ($ext === $staff['ext_id'] ? ' class="me"' : '') . '><th scope="row">' . h((string) $name) . '</th>';
+            for ($d = 1; $d <= $dim; $d++) {
+                $info = dayInfo($days, $d);
+                if (!empty($info['closed'])) {
+                    $html .= '<td class="closed"></td>';
+                    continue;
+                }
+                $tid = $byStaff[$ext][$d] ?? null;
+                if ($tid === null || !isset($types[$tid])) {
+                    $html .= '<td></td>';
+                } else {
+                    $html .= '<td class="' . TYPE_PALETTE_CLASS[(int) $types[$tid]['color']] . '">' . h(mb_substr((string) $types[$tid]['name'], 0, 1, 'UTF-8')) . '</td>';
+                }
+            }
+            $html .= '</tr>';
+        }
+        $html .= '</tbody></table></div></details>';
+    }
+    return $html . '</section>';
+}
+
+function handleStaffPage(string $token): never
+{
+    $ip = clientIp();
+    if (rateLimited('page:' . $ip, 300, 600)) {
+        http_response_code(429);
+        securityHeaders(true);
+        echo pageShell('しばらくお待ちください', '<main class="wrap"><p>アクセスが多すぎます。少したってから、もう一度開いてください。</p></main>');
+        exit;
+    }
+    $staff = findStaffByToken($token);
+    if (!$staff) {
+        if (rateLimited('page-miss:' . $ip, 30, 600)) {
+            http_response_code(429);
+            exit;
+        }
+        notFoundPage();
+    }
+    $pdo = db();
+    $coll = $pdo->prepare("SELECT * FROM periods WHERE store_id = ? AND status = 'collecting' ORDER BY year, month LIMIT 3");
+    $coll->execute([$staff['store_id']]);
+    $pub = $pdo->prepare("SELECT * FROM periods WHERE store_id = ? AND status = 'published' ORDER BY year DESC, month DESC LIMIT 2");
+    $pub->execute([$staff['store_id']]);
+
+    $body = '<main class="wrap"><header><p class="muted">' . h((string) $staff['store_name']) . '</p><h1>' . h((string) $staff['name']) . 'さんのページ</h1></header>';
+    $any = false;
+    foreach ($coll->fetchAll() as $p) {
+        $body .= renderAvailability($staff, $p);
+        $any = true;
+    }
+    foreach ($pub->fetchAll() as $p) {
+        $body .= renderSchedule($staff, $p);
+        $any = true;
+    }
+    if (!$any) {
+        $body .= '<section class="card"><p>いまは、入力できる月も、確定したシフトもありません。お店から連絡があるまで、お待ちください。</p></section>';
+    }
+    $body .= '<p class="muted small foot">このページは、あなた専用です。リンクを他の人に教えないでください。</p></main>';
+    securityHeaders(true);
+    header('Content-Type: text/html; charset=utf-8');
+    echo pageShell((string) $staff['name'] . 'さんのページ', $body);
+    exit;
+}
+
+/** 希望の提出。 */
+function handleStaffSubmit(string $token): never
+{
+    $ip = clientIp();
+    if (rateLimited('submit:' . $ip, 120, 600)) {
+        throw new HttpError(429, '少したってから、もう一度お試しください。', 'rate_limited');
+    }
+    $staff = findStaffByToken($token);
+    if (!$staff) {
+        rateLimited('page-miss:' . $ip, 1000, 600);
+        throw new HttpError(404, 'このリンクは使えなくなっています。', 'not_found');
+    }
+    if (rateLimited('submit-token:' . $token, 60, 600)) {
+        throw new HttpError(429, '少したってから、もう一度お試しください。', 'rate_limited');
+    }
+    // 他のサイトのページから勝手に送られないよう、同じサイトからの送信だけを受け付ける。
+    $origin = (string) ($_SERVER['HTTP_ORIGIN'] ?? '');
+    if ($origin !== '') {
+        $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+        if (parse_url($origin, PHP_URL_HOST) !== preg_replace('/:\d+$/', '', $host)) {
+            throw new HttpError(403, '送信元がちがいます。', 'forbidden');
+        }
+    }
+    $b = readJsonBody();
+    $ext = $b['period'] ?? null;
+    if (!isValidExtId($ext)) {
+        throw new HttpError(400, '月の指定が正しくありません。', 'bad_request');
+    }
+    $st = db()->prepare("SELECT * FROM periods WHERE store_id = ? AND ext_id = ? AND status = 'collecting'");
+    $st->execute([$staff['store_id'], $ext]);
+    $p = $st->fetch();
+    if (!$p) {
+        throw new HttpError(409, 'この月は、いま希望を受け付けていません。', 'closed');
+    }
+    if ($p['deadline'] && now()->format('Y-m-d') > (string) $p['deadline']) {
+        throw new HttpError(409, '締切を過ぎたので、入力できません。', 'deadline');
+    }
+    $days = decodeDays((string) $p['days_json']);
+    $dim = daysInMonth((int) $p['year'], (int) $p['month']);
+    $in = $b['days'] ?? null;
+    if (!is_array($in) || count($in) > 31) {
+        throw new HttpError(400, '日ごとの希望が正しくありません。', 'bad_request');
+    }
+    $rows = [];
+    foreach ($in as $k => $v) {
+        $d = (int) $k;
+        if ((string) $d !== (string) $k || $d < 1 || $d > $dim || !is_int($v) || $v < 1 || $v > 3) {
+            throw new HttpError(400, '日ごとの希望が正しくありません。', 'bad_request');
+        }
+        if (!empty(dayInfo($days, $d)['closed'])) {
+            continue; // 休みの日は無視する
+        }
+        $rows[$d] = $v;
+    }
+    $note = cleanString($b['note'] ?? '', 200);
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('DELETE FROM availability WHERE period_id = ? AND staff_id = ?')->execute([$p['id'], $staff['id']]);
+        $ins = $pdo->prepare('INSERT INTO availability (period_id, staff_id, day, value) VALUES (?, ?, ?, ?)');
+        foreach ($rows as $d => $v) {
+            $ins->execute([$p['id'], $staff['id'], $d, $v]);
+        }
+        $pdo->prepare('INSERT INTO submissions (period_id, staff_id, note, submitted_at) VALUES (?, ?, ?, ?)
+                       ON DUPLICATE KEY UPDATE note = VALUES(note), submitted_at = VALUES(submitted_at)')
+            ->execute([$p['id'], $staff['id'], $note, nowSql()]);
+        $pdo->commit();
+    } catch (\Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+    json(200, ['ok' => true, 'saved' => count($rows)]);
+}

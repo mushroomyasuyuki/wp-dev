@@ -1,0 +1,181 @@
+<?php
+declare(strict_types=1);
+
+// 共通の部品：設定の読み込み、DB接続、乱数・ハッシュ、入力の検証、回数制限、応答の出力。
+// 外部のライブラリは使わない（PHP標準だけ）。さくらのレンタルサーバーにそのまま置ける。
+
+namespace ShiftServer;
+
+use PDO;
+
+const MAX_BODY_BYTES = 262144; // 受け付ける本文の最大（256KB）
+const TZ = 'Asia/Tokyo';
+
+final class Config
+{
+    /** @var array<string,mixed> */
+    private static array $values = [];
+
+    /** @param array<string,mixed> $values */
+    public static function set(array $values): void
+    {
+        self::$values = $values;
+    }
+
+    public static function get(string $key, mixed $default = null): mixed
+    {
+        return self::$values[$key] ?? $default;
+    }
+}
+
+function db(): PDO
+{
+    static $pdo = null;
+    if ($pdo instanceof PDO) {
+        return $pdo;
+    }
+    $dsn = (string) Config::get('db_dsn');
+    $pdo = new PDO($dsn, (string) Config::get('db_user', ''), (string) Config::get('db_pass', ''), [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false, // 値はSQLに埋め込まず、必ず別に渡す
+    ]);
+    return $pdo;
+}
+
+function now(): \DateTimeImmutable
+{
+    return new \DateTimeImmutable('now', new \DateTimeZone(TZ));
+}
+
+function nowSql(): string
+{
+    return now()->format('Y-m-d H:i:s');
+}
+
+/** 推測できない長いトークンを作る（256ビット）。 */
+function newToken(): string
+{
+    return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+}
+
+/** トークンや接続キーを、サーバーの秘密の値（pepper）と組み合わせてハッシュ化する。 */
+function hashToken(string $token): string
+{
+    return hash_hmac('sha256', $token, (string) Config::get('pepper'));
+}
+
+function isValidToken(string $t): bool
+{
+    return (bool) preg_match('/^[A-Za-z0-9_-]{43}$/', $t);
+}
+
+/** 回数制限。上限を超えたら true を返す（アクセスを断る）。 */
+function rateLimited(string $bucketKey, int $limit, int $windowSec): bool
+{
+    $window = intdiv(time(), $windowSec) * $windowSec;
+    $bucket = hash('sha256', $bucketKey);
+    $pdo = db();
+    $pdo->prepare('INSERT INTO rate_limits (bucket, window_start, hits) VALUES (?, ?, 1)
+                   ON DUPLICATE KEY UPDATE hits = hits + 1')->execute([$bucket, $window]);
+    $st = $pdo->prepare('SELECT hits FROM rate_limits WHERE bucket = ? AND window_start = ?');
+    $st->execute([$bucket, $window]);
+    $hits = (int) ($st->fetchColumn() ?: 0);
+    if (random_int(1, 200) === 1) { // ときどき、古い記録を消す
+        $pdo->prepare('DELETE FROM rate_limits WHERE window_start < ?')->execute([time() - 86400]);
+    }
+    return $hits > $limit;
+}
+
+function clientIp(): string
+{
+    // 信頼できるのは、サーバーが付ける REMOTE_ADDR だけ（X-Forwarded-For は偽装できるため使わない）。
+    return (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+}
+
+final class HttpError extends \RuntimeException
+{
+    public function __construct(public readonly int $status, string $message, public readonly string $errorCode = 'error')
+    {
+        parent::__construct($message);
+    }
+}
+
+function securityHeaders(bool $html): void
+{
+    header_remove('X-Powered-By'); // PHPの版を、外に知らせない
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: no-referrer'); // URLに入っているトークンを、他のサイトへ漏らさない
+    header('X-Frame-Options: DENY');
+    header('Cache-Control: no-store');
+    header('X-Robots-Tag: noindex, nofollow');
+    header('Cross-Origin-Resource-Policy: same-origin');
+    if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+        header('Strict-Transport-Security: max-age=31536000');
+    }
+    if ($html) {
+        header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    }
+}
+
+/** @param array<string,mixed> $data */
+function json(int $status, array $data): never
+{
+    http_response_code($status);
+    securityHeaders(false);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    exit;
+}
+
+/** @return array<string,mixed> */
+function readJsonBody(): array
+{
+    $len = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+    if ($len > MAX_BODY_BYTES) {
+        throw new HttpError(413, '送るデータが大きすぎます。', 'too_large');
+    }
+    $raw = file_get_contents('php://input', false, null, 0, MAX_BODY_BYTES + 1);
+    if ($raw === false || strlen($raw) > MAX_BODY_BYTES) {
+        throw new HttpError(413, '送るデータが大きすぎます。', 'too_large');
+    }
+    $ctype = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
+    if (!str_starts_with($ctype, 'application/json')) {
+        throw new HttpError(415, 'JSON形式で送ってください。', 'bad_content_type');
+    }
+    try {
+        $data = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
+    } catch (\JsonException) {
+        throw new HttpError(400, 'データの形式が正しくありません。', 'bad_json');
+    }
+    if (!is_array($data)) {
+        throw new HttpError(400, 'データの形式が正しくありません。', 'bad_json');
+    }
+    return $data;
+}
+
+/** 制御文字を取り除き、長さを制限した文字列にする。 */
+function cleanString(mixed $v, int $maxChars): string
+{
+    if (!is_string($v)) {
+        return '';
+    }
+    $v = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $v) ?? '';
+    $v = trim($v);
+    return mb_substr($v, 0, $maxChars, 'UTF-8');
+}
+
+function isValidExtId(mixed $v): bool
+{
+    return is_string($v) && (bool) preg_match('/^[A-Za-z0-9_-]{1,40}$/', $v);
+}
+
+function h(string $s): string
+{
+    return htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+function daysInMonth(int $year, int $month): int
+{
+    return (int) (new \DateTimeImmutable(sprintf('%04d-%02d-01', $year, $month)))->format('t');
+}

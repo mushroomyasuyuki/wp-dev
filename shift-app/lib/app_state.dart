@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
+import 'server_sync.dart';
 
 class AppState extends ChangeNotifier {
   static const _key = 'app_data_v1';
@@ -15,6 +16,21 @@ class AppState extends ChangeNotifier {
   AppData data = AppData();
   String? loadError;
   bool loaded = false;
+
+  /// サーバーの接続キーの保管場所（実際は Android の安全な領域）と、メモリ上のキー。
+  KeyStore keyStore = SecureKeyStore();
+  String? serverKey;
+  late final ServerSync sync = ServerSync(this);
+
+  Future<void> setServerKey(String? key) async {
+    if (key == null) {
+      await keyStore.delete();
+    } else {
+      await keyStore.write(key);
+    }
+    serverKey = key;
+    notifyListeners();
+  }
 
   /// いまの時刻。テストで差し替えられるようにしている。
   DateTime Function() clock = DateTime.now;
@@ -40,6 +56,7 @@ class AppState extends ChangeNotifier {
         loadError = '保存データを読み込めませんでした。新しく始めます（元のデータは端末内に残しています）。';
       }
     }
+    serverKey = await keyStore.read();
     loaded = true;
     notifyListeners();
   }
@@ -133,6 +150,10 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_key);
     await prefs.remove(_brokenKey);
+    try {
+      await keyStore.delete();
+    } catch (_) {}
+    serverKey = null;
     data = AppData();
     notifyListeners();
   }

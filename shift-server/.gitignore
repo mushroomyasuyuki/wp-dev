@@ -1,0 +1,4 @@
+# 秘密の設定とインストールの印は、リポジトリに入れない
+app/config.php
+app/.installed
+*.log

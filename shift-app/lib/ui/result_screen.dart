@@ -9,6 +9,7 @@ import '../export_files.dart';
 import '../models.dart';
 import '../rules.dart';
 import '../scheduler.dart';
+import '../server_client.dart';
 import 'common.dart';
 import 'day_edit_screen.dart';
 import 'export_image_screen.dart';
@@ -58,13 +59,45 @@ class _ResultScreenState extends State<ResultScreen> {
       p.status = PeriodStatus.published;
       p.publishedAt = DateTime.now();
     });
-    if (mounted) toast(context, '確定しました');
+    if (!mounted) return;
+    toast(context, '確定しました');
+    await _publishToServer(p);
+  }
+
+  /// サーバーにつながっていれば、スタッフのページにも公開する。失敗しても、確定はアプリに残る。
+  Future<void> _publishToServer(Period p) async {
+    final state = AppScope.of(context);
+    if (!state.sync.connected) return;
+    try {
+      await state.sync.publish(p);
+      if (mounted) toast(context, 'スタッフのページにも公開しました');
+    } on ServerException catch (e) {
+      if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('スタッフのページに公開できませんでした', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            content: Text('${e.message}\n\n確定は、このアプリに保存されています。通信が戻ったら、「スタッフのページに公開し直す」を押してください。', style: const TextStyle(height: 1.6)),
+            actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('閉じる'))],
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _unpublish(Period p) async {
     final ok = await confirmDialog(context, '確定を取り消しますか？', '下書きに戻して、修正できるようにします。');
     if (!ok || !mounted) return;
-    await AppScope.of(context).update((_) => p.status = PeriodStatus.draft);
+    final state = AppScope.of(context);
+    await state.update((_) => p.status = PeriodStatus.draft);
+    // スタッフのページからも、確定シフトを引っ込める（失敗しても、アプリの操作は続ける）。
+    if (state.sync.connected) {
+      try {
+        await state.sync.syncPeriod(p);
+      } on ServerException catch (e) {
+        if (mounted) toast(context, 'スタッフのページの更新に失敗しました：${e.message}');
+      }
+    }
   }
 
   Future<void> _shareCsv(AppData d, Period p) async {
@@ -176,6 +209,10 @@ class _ResultScreenState extends State<ResultScreen> {
                     const SizedBox(height: 8),
                     OutlinedButton.icon(onPressed: () => _shareCsv(d, p), icon: const Icon(Icons.table_view_outlined), label: const Text('CSVで共有する（給与ソフト・表計算向け）')),
                     const SizedBox(height: 8),
+                    if (AppScope.of(context).sync.connected) ...[
+                      OutlinedButton.icon(onPressed: () => _publishToServer(p), icon: const Icon(Icons.cloud_upload_outlined), label: const Text('スタッフのページに公開し直す')),
+                      const SizedBox(height: 8),
+                    ],
                     TextButton(onPressed: () => _unpublish(p), child: const Text('確定を取り消す')),
                   ],
                 ],

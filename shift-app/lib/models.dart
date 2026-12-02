@@ -285,7 +285,10 @@ class Period {
     Set<String>? submitted,
     List<Assignment>? assignments,
     this.publishedAt,
-  })  : availability = availability ?? {},
+    this.deadline,
+    Map<String, String>? notes,
+  })  : notes = notes ?? {},
+        availability = availability ?? {},
         submitted = submitted ?? <String>{},
         assignments = assignments ?? [];
 
@@ -298,6 +301,8 @@ class Period {
   Set<String> submitted;
   List<Assignment> assignments;
   DateTime? publishedAt;
+  DateTime? deadline; // 希望を出せる最後の日（日本時間）。サーバーへ送る
+  Map<String, String> notes; // スタッフがサーバーで書いた「ひとこと」
 
   int get daysInMonth => DateTime(year, month + 1, 0).day;
   DateTime date(int day) => DateTime(year, month, day);
@@ -315,6 +320,8 @@ class Period {
         'submitted': submitted.toList(),
         'assignments': assignments.map((a) => a.toJson()).toList(),
         'publishedAt': publishedAt?.toIso8601String(),
+        'deadline': deadline == null ? null : '${deadline!.year}-${deadline!.month.toString().padLeft(2, '0')}-${deadline!.day.toString().padLeft(2, '0')}',
+        'notes': notes,
       };
 
   factory Period.fromJson(Map<String, dynamic> j) => Period(
@@ -334,6 +341,8 @@ class Period {
             .map((e) => Assignment.fromJson((e as Map).cast<String, dynamic>()))
             .toList(),
         publishedAt: j['publishedAt'] == null ? null : DateTime.tryParse(j['publishedAt'] as String),
+        deadline: j['deadline'] == null ? null : DateTime.tryParse(j['deadline'] as String),
+        notes: ((j['notes'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, '$v')),
       );
 }
 
@@ -355,7 +364,11 @@ class AppData {
     this.mgrFails = 0,
     this.mgrLockedUntil,
     this.punchMode = false,
-  })  : records = records ?? [],
+    this.serverUrl,
+    Map<String, String>? staffTokens,
+    this.allowStaffViewAll = true,
+  })  : staffTokens = staffTokens ?? {},
+        records = records ?? [],
         editLog = editLog ?? [],
         shiftTypes = shiftTypes ?? [],
         staff = staff ?? [],
@@ -379,6 +392,9 @@ class AppData {
   int mgrFails;
   DateTime? mgrLockedUntil;
   bool punchMode; // 打刻の画面を開いたまま（アプリを開き直しても、打刻の画面に戻る）
+  String? serverUrl; // つなぐサーバーのURL（接続キーは、ここではなく安全な保管場所に入れる）
+  Map<String, String> staffTokens; // スタッフID → 専用リンクのトークン（サーバーが作ったもの）
+  bool allowStaffViewAll; // スタッフが、全員の確定シフトを見られる
 
   bool get hasManagerPin => mgrPinHash != null && mgrPinSalt != null;
 
@@ -419,6 +435,9 @@ class AppData {
         'mgrFails': mgrFails,
         'mgrLockedUntil': mgrLockedUntil?.toUtc().toIso8601String(),
         'punchMode': punchMode,
+        'serverUrl': serverUrl,
+        'staffTokens': staffTokens,
+        'allowStaffViewAll': allowStaffViewAll,
       };
 
   factory AppData.fromJson(Map<String, dynamic> j) {
@@ -452,6 +471,9 @@ class AppData {
       mgrFails: (j['mgrFails'] as int?) ?? 0,
       mgrLockedUntil: j['mgrLockedUntil'] == null ? null : DateTime.tryParse(j['mgrLockedUntil'] as String)?.toLocal(),
       punchMode: (j['punchMode'] as bool?) ?? false,
+      serverUrl: j['serverUrl'] as String?,
+      staffTokens: ((j['staffTokens'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, '$v')),
+      allowStaffViewAll: (j['allowStaffViewAll'] as bool?) ?? true,
     );
   }
 }
