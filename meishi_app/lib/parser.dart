@@ -1,4 +1,5 @@
 import 'models.dart';
+import 'ocr_fix.dart';
 
 /// OCRで読み取った1行（文字と、その行の高さ）。
 class OcrLine {
@@ -187,7 +188,8 @@ BizCard parseCard(List<OcrLine> lines) {
   // 10. 氏名：残りのうち2〜8文字で数字・記号を含まない、いちばん大きい行
   OcrLine? best;
   for (final l in rest) {
-    final compact = l.text.replaceAll(RegExp(r'\s'), '');
+    // 先頭・末尾の読点などは、判定の前に取り除く（「山田太郎、」を氏名として見つけるため）
+    final compact = trimStrayMarks(l.text).replaceAll(RegExp(r'\s'), '');
     final ok =
         compact.length >= 2 &&
         compact.length <= 8 &&
@@ -243,6 +245,12 @@ BizCard parseCard(List<OcrLine> lines) {
       rest.remove(top);
     }
   }
+  // OCRの誤読の補正（保存する文字に対して）
+  card.name = fixName(card.name);
+  card.company = fixCompany(card.company);
+  card.department = fixText(card.department);
+  card.title = fixText(card.title);
+  card.address = fixAddress(card.address);
   // 判定できなかった行はメモ欄へ（情報が消えない）
   card.memo = rest.map((l) => l.text).join('\n');
   return card;
