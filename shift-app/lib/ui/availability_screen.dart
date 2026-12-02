@@ -232,7 +232,7 @@ class _AvailabilityEditScreenState extends State<AvailabilityEditScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text('$day', style: TextStyle(fontSize: 11, color: weekdayTextColor(period.date(day).weekday))),
+              Text('$day', style: TextStyle(fontSize: 11, color: dateTextColor(period.date(day)))),
               Text(v?.mark ?? '–', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: fg)),
             ],
           ),

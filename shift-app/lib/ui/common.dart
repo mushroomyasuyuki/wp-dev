@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../holidays.dart';
 import '../models.dart';
 
 /// 色（設計のワイヤーと同じ値）。
@@ -177,6 +178,13 @@ Color weekdayTextColor(int weekday, {Color normal = C.ink}) =>
 /// 土日の薄い背景色。平日は null。
 Color? weekendBg(int weekday) =>
     weekday == DateTime.saturday ? satBg : (weekday == DateTime.sunday ? sunBg : null);
+
+/// 日付の文字色：日曜と祝日は赤、土曜は青（祝日の土曜は赤を優先）。
+Color dateTextColor(DateTime date, {Color normal = C.ink}) =>
+    isHoliday(date) ? sunText : weekdayTextColor(date.weekday, normal: normal);
+
+/// 日付の薄い背景色：日曜と祝日は赤系、土曜は青系。平日は null。
+Color? dateBg(DateTime date) => isHoliday(date) ? sunBg : weekendBg(date.weekday);
 
 Widget weekdayHeader() => Row(
       children: [

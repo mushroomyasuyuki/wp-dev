@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../export.dart';
 import '../export_files.dart';
+import '../holidays.dart';
 import '../models.dart';
 import '../rules.dart';
 import '../scheduler.dart';
@@ -113,7 +114,7 @@ Widget _legend(AppData d, {double size = 13}) => Wrap(
         for (final t in d.shiftTypes)
           Text('${t.name.characters.first}：${t.name} ${hhmm(t.startMin)}〜${hhmm(t.endMin)}', style: TextStyle(fontSize: size, color: C.ink)),
         Text('土曜：青', style: TextStyle(fontSize: size, color: satText, fontWeight: FontWeight.w700)),
-        Text('日曜：赤', style: TextStyle(fontSize: size, color: sunText, fontWeight: FontWeight.w700)),
+        Text('日曜・祝日：赤', style: TextStyle(fontSize: size, color: sunText, fontWeight: FontWeight.w700)),
         Text('灰色：定休日', style: TextStyle(fontSize: size, color: C.muted)),
       ],
     );
@@ -144,9 +145,10 @@ class _CalendarSheet extends StatelessWidget {
       if (day == null) {
         return Container(width: cellW, decoration: BoxDecoration(color: const Color(0xFFF7F8FA), border: Border.all(color: _gridLine, width: 0.6)));
       }
-      final wd = p.date(day).weekday;
+      final date = p.date(day);
+      final holiday = holidayName(date);
       final closed = isClosed(d, p, day);
-      final bg = closed ? C.soft : (weekendBg(wd) ?? Colors.white);
+      final bg = closed ? C.soft : (dateBg(date) ?? Colors.white);
       final list = byDay[day] ?? const <Assignment>[];
       return Container(
         width: cellW,
@@ -158,11 +160,16 @@ class _CalendarSheet extends StatelessWidget {
           children: [
             Row(
               children: [
-                Text('$day', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: weekdayTextColor(wd))),
-                if (closed) ...[
-                  const SizedBox(width: 6),
-                  const Text('定休日', style: TextStyle(fontSize: 12, color: C.muted)),
-                ],
+                Text('$day', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: dateTextColor(date))),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    [?holiday, if (closed) '定休日'].join('・'),
+                    style: TextStyle(fontSize: 12, color: holiday != null ? sunText : C.muted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 4),
@@ -279,18 +286,19 @@ class _TableSheet extends StatelessWidget {
             box(const Text('名前', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)), w: nameW, h: headH, bg: C.soft),
             for (var day = 1; day <= p.daysInMonth; day++)
               () {
-                final wd = p.date(day).weekday;
-                final color = weekdayTextColor(wd);
+                final date = p.date(day);
+                final wd = date.weekday;
+                final color = dateTextColor(date);
                 return box(
                   Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text('$day', style: TextStyle(fontSize: 11, height: 1.2, color: color)),
-                      Text(weekdayLabels[wd]!, style: TextStyle(fontSize: 10, height: 1.2, color: color, fontWeight: wd >= 6 ? FontWeight.w700 : FontWeight.w400)),
+                      Text(weekdayLabels[wd]!, style: TextStyle(fontSize: 10, height: 1.2, color: color, fontWeight: color != C.ink ? FontWeight.w700 : FontWeight.w400)),
                     ],
                   ),
                   h: headH,
-                  bg: weekendBg(wd) ?? C.soft,
+                  bg: dateBg(date) ?? C.soft,
                 );
               }(),
           ]),
@@ -301,8 +309,7 @@ class _TableSheet extends StatelessWidget {
                 () {
                   if (isClosed(d, p, day)) return box(const SizedBox.shrink(), bg: C.soft);
                   final a = byKey['${s.id}_$day'];
-                  final wd = p.date(day).weekday;
-                  if (a == null) return box(const SizedBox.shrink(), bg: weekendBg(wd) ?? Colors.white);
+                  if (a == null) return box(const SizedBox.shrink(), bg: dateBg(p.date(day)) ?? Colors.white);
                   final t = d.typeById(a.shiftTypeId);
                   final (bg, fg, _) = typeColors(t);
                   return box(Text(t?.name.characters.first ?? '', style: TextStyle(fontSize: 11, color: fg, fontWeight: FontWeight.w700)), bg: bg);

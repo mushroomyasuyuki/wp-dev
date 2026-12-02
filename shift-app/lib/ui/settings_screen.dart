@@ -4,7 +4,7 @@ import '../rules.dart';
 import 'common.dart';
 import 'shift_type_editor.dart';
 
-const appVersion = '0.1.1';
+const appVersion = '0.1.2';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {

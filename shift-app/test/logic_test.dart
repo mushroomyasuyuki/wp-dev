@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shift_app/export.dart';
+import 'package:shift_app/holidays.dart';
 import 'package:shift_app/models.dart';
 import 'package:shift_app/rules.dart';
 import 'package:shift_app/scheduler.dart';
@@ -205,6 +206,54 @@ void main() {
     test('入力文字の整形（制御文字を除き、長さを制限）', () {
       expect(cleanText('  山田\u0000太郎  '), '山田太郎');
       expect(cleanText('あ' * 50, max: 20).length, 20);
+    });
+  });
+
+  group('祝日', () {
+    String? h(int y, int m, int d) => holidayName(DateTime(y, m, d));
+    test('2027年1月：元日と成人の日（第2月曜）', () {
+      expect(h(2027, 1, 1), '元日');
+      expect(h(2027, 1, 11), '成人の日');
+      expect(h(2027, 1, 4), isNull);
+    });
+    test('春分の日が日曜なら、翌日が振替休日（2027年）', () {
+      expect(h(2027, 3, 21), '春分の日');
+      expect(h(2027, 3, 22), '振替休日');
+    });
+    test('憲法記念日が日曜なら、5/6が振替休日（2026年）', () {
+      expect(h(2026, 5, 3), '憲法記念日');
+      expect(h(2026, 5, 6), '振替休日');
+    });
+    test('敬老の日と秋分の日にはさまれた日は国民の休日（2026年9月）', () {
+      expect(h(2026, 9, 21), '敬老の日');
+      expect(h(2026, 9, 22), '国民の休日');
+      expect(h(2026, 9, 23), '秋分の日');
+    });
+    test('勤労感謝の日が日曜なら翌日が振替休日（2025年）', () {
+      expect(h(2025, 11, 23), '勤労感謝の日');
+      expect(h(2025, 11, 24), '振替休日');
+    });
+    test('ハッピーマンデーと固定の祝日（2027年）', () {
+      expect(h(2027, 7, 19), '海の日');
+      expect(h(2027, 8, 11), '山の日');
+      expect(h(2027, 9, 20), '敬老の日');
+      expect(h(2027, 10, 11), 'スポーツの日');
+      expect(h(2027, 2, 23), '天皇誕生日');
+      expect(h(2027, 11, 3), '文化の日');
+    });
+    test('2021年の五輪特例', () {
+      expect(h(2021, 7, 22), '海の日');
+      expect(h(2021, 7, 23), 'スポーツの日');
+      expect(h(2021, 8, 8), '山の日');
+      expect(h(2021, 8, 9), '振替休日');
+      expect(h(2021, 10, 11), isNull);
+    });
+    test('祝日の数は年16日前後（2027年）', () {
+      var n = 0;
+      for (var d = DateTime(2027, 1, 1); d.year == 2027; d = DateTime(2027, d.month, d.day + 1)) {
+        if (isHoliday(d)) n++;
+      }
+      expect(n, inInclusiveRange(16, 18));
     });
   });
 }
