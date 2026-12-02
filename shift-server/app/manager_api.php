@@ -13,8 +13,11 @@ function authenticateManager(): array
     if (rateLimited('mgr-fail-check:' . $ip, 120, 600)) {
         throw new HttpError(429, 'しばらくしてから、もう一度お試しください。', 'rate_limited');
     }
+    // さくらのレンタルサーバー（CGI版PHP）などでは、Authorization ヘッダーがPHPに届かないことがある。
+    // そのため、アプリは同じキーを X-Shift-Key にも入れて送る。どちらか届いたほうを使う。
     $hdr = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
-    if (!preg_match('/^Bearer ([A-Za-z0-9_-]{43})$/', $hdr, $m)) {
+    $alt = (string) ($_SERVER['HTTP_X_SHIFT_KEY'] ?? '');
+    if (!preg_match('/^Bearer ([A-Za-z0-9_-]{43})$/', $hdr, $m) && !(preg_match('/^([A-Za-z0-9_-]{43})$/', $alt, $m2) && ($m = [1 => $m2[1]]))) {
         rateLimited('mgr-fail:' . $ip, 1000, 600);
         throw new HttpError(401, '接続キーがありません。', 'unauthorized');
     }

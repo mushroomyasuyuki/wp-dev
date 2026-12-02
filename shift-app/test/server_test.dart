@@ -39,12 +39,22 @@ void main() {
     });
   });
 
-  group('アプリ ⇄ 本物のサーバー（PHP + MariaDB）', () {
+  // 同じ検査を、単体のサーバーと、WordPress のプラグインの両方に対して行う。
+  e2eGroup('アプリ ⇄ 単体のサーバー（PHP + MariaDB）', PhpServer.start);
+  // WordPress が用意されているときだけ（環境変数 SHIFT_WP_DIR、または既定の場所）。
+  final wpDir = Platform.environment['SHIFT_WP_DIR'] ?? '/tmp/claude-0/wpbuild/wpsite';
+  if (File('$wpDir/wp-load.php').existsSync()) {
+    e2eGroup('アプリ ⇄ WordPress のプラグイン', PhpServer.startWp);
+  }
+}
+
+void e2eGroup(String label, Future<PhpServer> Function() start) {
+  group(label, () {
     late PhpServer server;
     late String key;
 
     setUpAll(() async {
-      server = await PhpServer.start();
+      server = await start();
     });
     // 各テストを、まっさらなデータで始める（前のテストの影響を受けない）。
     setUp(() async {
@@ -85,7 +95,8 @@ void main() {
 
       // 接続（キーは安全な保管場所へ、URLは設定へ）
       final name = await sync.connect(server.baseUrl, key);
-      expect(name, 'テスト食堂');
+      // 単体のサーバーは初期設定で入れた名前、WordPress はサイトの名前（テスト用のサイト名）になる。
+      expect(name, server.isWp ? 'テストサイト' : 'テスト食堂');
       expect(sync.connected, isTrue);
       expect(st.serverKey, key);
       expect(st.data.serverUrl, server.baseUrl);
@@ -199,11 +210,13 @@ String jsonOfData(AppState st) => st.data.toJson().toString();
 /// サーバー側のテーブルの列名を一覧にして返す（個人情報の列がないことの確認用）。
 class PhpServerDump {
   static Future<String> tables(PhpServer s) async {
-    final dsn = 'mysql:unix_socket=/tmp/claude-0/mdb/sock;dbname=shifttest;charset=utf8mb4';
+    // WordPress のときは、WordPress のほかのテーブルを除いて、このプラグインのテーブルだけを見る。
+    final dsn = 'mysql:unix_socket=/tmp/claude-0/mdb/sock;dbname=${s.isWp ? 'wptest' : 'shifttest'};charset=utf8mb4';
+    final like = s.isWp ? "wp_shiftapp_%" : "%";
     final r = await Process.run('php', [
       '-r',
       "\$p=new PDO('$dsn','shift','testpass');\$o='';"
-          "foreach(\$p->query('SHOW TABLES') as \$t){\$n=\$t[0];\$o.=\$n.':';foreach(\$p->query('SHOW COLUMNS FROM '.\$n) as \$c)\$o.=\$c['Field'].',';\$o.=\"\\n\";}echo strtolower(\$o);"
+          "foreach(\$p->query(\"SHOW TABLES LIKE '$like'\") as \$t){\$n=\$t[0];\$o.=\$n.':';foreach(\$p->query('SHOW COLUMNS FROM '.\$n) as \$c)\$o.=\$c['Field'].',';\$o.=\"\\n\";}echo strtolower(\$o);"
     ]);
     return r.stdout as String;
   }

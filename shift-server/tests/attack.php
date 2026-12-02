@@ -9,6 +9,43 @@ $dsn = getenv('SHIFT_TEST_DSN') ?: 'mysql:unix_socket=/tmp/claude-0/mdb/sock;dbn
 $user = getenv('SHIFT_TEST_USER') ?: 'shift';
 $pass = getenv('SHIFT_TEST_PASS') ?: 'testpass';
 
+// ---- 対象の切り替え ----
+//   単体のサーバー：php tests/run.php
+//   WordPressのプラグイン：SHIFT_TEST_TARGET=wp SHIFT_TEST_WPDIR=... SHIFT_TEST_WPURL=... SHIFT_TEST_KEY=... php tests/run.php
+$wpMode = getenv('SHIFT_TEST_TARGET') === 'wp';
+$urlPrefix = $wpMode ? '/shift-app' : '';
+$tablePrefix = $wpMode ? (getenv('SHIFT_TEST_TABLE_PREFIX') ?: 'wp_shiftapp_') : '';
+
+/** テスト用のPDO：SQLの中のテーブル名を、WordPress では接頭辞つきに置き換える。 */
+class TestPdo extends PDO
+{
+    public static string $prefix = '';
+
+    public static function rw(string $sql): string
+    {
+        if (self::$prefix === '') {
+            return $sql;
+        }
+        return (string) preg_replace('/\b(FROM|JOIN|INTO|UPDATE|TABLE(?:\s+IF\s+NOT\s+EXISTS|\s+IF\s+EXISTS)?)(\s+)(stores|staff|periods|availability|submissions|rate_limits)\b/i', '$1$2`' . self::$prefix . '$3`', $sql);
+    }
+
+    public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): PDOStatement|false
+    {
+        return $fetchMode === null ? parent::query(self::rw($query)) : parent::query(self::rw($query), $fetchMode, ...$fetchModeArgs);
+    }
+
+    public function prepare(string $query, array $options = []): PDOStatement|false
+    {
+        return parent::prepare(self::rw($query), $options);
+    }
+
+    public function exec(string $statement): int|false
+    {
+        return parent::exec(self::rw($statement));
+    }
+}
+TestPdo::$prefix = $tablePrefix;
+
 $tmp = sys_get_temp_dir() . '/shift-attack-' . bin2hex(random_bytes(4));
 mkdir($tmp . '/app', 0700, true);
 foreach (glob($root . '/app/*.{php,sql}', GLOB_BRACE) as $f) {
@@ -18,19 +55,28 @@ $setupSecret = bin2hex(random_bytes(32));
 file_put_contents($tmp . '/app/config.php', '<?php return ' . var_export([
     'db_dsn' => $dsn, 'db_user' => $user, 'db_pass' => $pass, 'pepper' => bin2hex(random_bytes(32)), 'setup_secret' => $setupSecret,
 ], true) . ';');
-$pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-$pdo->exec('SET FOREIGN_KEY_CHECKS=0');
-foreach (['availability', 'submissions', 'periods', 'staff', 'stores', 'rate_limits'] as $t) {
-    $pdo->exec("DROP TABLE IF EXISTS $t");
+$pdo = new TestPdo($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+if (!$wpMode) {
+    $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+    foreach (['availability', 'submissions', 'periods', 'staff', 'stores', 'rate_limits'] as $t) {
+        $pdo->exec("DROP TABLE IF EXISTS $t");
+    }
+    $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 }
-$pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 
-$port = random_int(20000, 40000);
-$proc = proc_open([PHP_BINARY, '-S', "127.0.0.1:$port", '-t', $root . '/public', $root . '/public/index.php'],
-    [1 => ['file', $tmp . '/s.log', 'a'], 2 => ['file', $tmp . '/s.log', 'a']], $pipes, $root . '/public',
-    ['SHIFT_APP_DIR' => $tmp . '/app', 'PATH' => getenv('PATH') ?: '/usr/bin']);
+if ($wpMode) {
+    $port = (int) parse_url((string) getenv('SHIFT_TEST_WPURL'), PHP_URL_PORT);
+    $proc = null;
+} else {
+    $port = random_int(20000, 40000);
+    $proc = proc_open([PHP_BINARY, '-S', "127.0.0.1:$port", '-t', $root . '/public', $root . '/public/index.php'],
+        [1 => ['file', $tmp . '/s.log', 'a'], 2 => ['file', $tmp . '/s.log', 'a']], $pipes, $root . '/public',
+        ['SHIFT_APP_DIR' => $tmp . '/app', 'PATH' => getenv('PATH') ?: '/usr/bin']);
+}
 register_shutdown_function(function () use ($proc, $tmp) {
-    proc_terminate($proc);
+    if ($proc !== null) {
+        proc_terminate($proc);
+    }
     @exec('rm -rf ' . escapeshellarg($tmp));
 });
 usleep(600000);
@@ -51,7 +97,7 @@ function http(string $method, string $path, ?string $body = null, array $headers
         $h[] = "$k: $v";
     }
     $ctx = stream_context_create(['http' => ['method' => $method, 'header' => implode("\r\n", $h), 'content' => $body ?? '', 'ignore_errors' => true, 'timeout' => 10]]);
-    $res = @file_get_contents("http://127.0.0.1:$port$path", false, $ctx);
+    $res = @file_get_contents("http://127.0.0.1:$port" . $GLOBALS['urlPrefix'] . $path, false, $ctx);
     $status = 0;
     $rh = [];
     foreach ($http_response_header ?? [] as $line) {
@@ -67,9 +113,13 @@ function http(string $method, string $path, ?string $body = null, array $headers
 $json = ['Content-Type' => 'application/json'];
 
 // 準備
-$r = http('POST', '/setup', 'secret=' . $setupSecret . '&store=' . urlencode('攻撃テスト'), ['Content-Type' => 'application/x-www-form-urlencoded']);
-preg_match('#id="key">([A-Za-z0-9_-]{43})<#', $r['body'], $km);
-$key = $km[1];
+if ($wpMode) {
+    $key = (string) getenv('SHIFT_TEST_KEY');
+} else {
+    $r = http('POST', '/setup', 'secret=' . $setupSecret . '&store=' . urlencode('攻撃テスト'), ['Content-Type' => 'application/x-www-form-urlencoded']);
+    preg_match('#id="key">([A-Za-z0-9_-]{43})<#', $r['body'], $km);
+    $key = $km[1];
+}
 $auth = ['Authorization' => 'Bearer ' . $key] + $json;
 $r = http('PUT', '/api/v1/staff', json_encode(['staff' => [['id' => 'a1', 'name' => 'A', 'active' => true], ['id' => 'b1', 'name' => 'B', 'active' => true]]]), $auth);
 $tokens = json_decode($r['body'], true)['tokens'];
@@ -162,9 +212,11 @@ $page = http('GET', '/s/' . $tokens['a1']);
 check('ページの応答にも X-Powered-By がない', !isset($page['headers']['x-powered-by']));
 check('エラーの応答にも X-Powered-By がない', !isset(http('GET', '/nothing')['headers']['x-powered-by']));
 
-echo "== 初期設定（/setup）の悪用 ==\n";
-check('初期設定のあとは、合言葉が合っていても使えない', http('POST', '/setup', 'secret=' . $setupSecret . '&store=x', ['Content-Type' => 'application/x-www-form-urlencoded'])['status'] === 404);
-check('初期設定のあと、/setup のGETも 404', http('GET', '/setup')['status'] === 404);
+if (!$wpMode) {
+    echo "== 初期設定（/setup）の悪用 ==\n";
+    check('初期設定のあとは、合言葉が合っていても使えない', http('POST', '/setup', 'secret=' . $setupSecret . '&store=x', ['Content-Type' => 'application/x-www-form-urlencoded'])['status'] === 404);
+    check('初期設定のあと、/setup のGETも 404', http('GET', '/setup')['status'] === 404);
+}
 
 echo "\n結果：成功 {$pass}、失敗 {$fail}\n";
 exit($fail === 0 ? 0 : 1);

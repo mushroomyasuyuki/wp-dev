@@ -10,6 +10,43 @@ $dsn = getenv('SHIFT_TEST_DSN') ?: 'mysql:unix_socket=/tmp/claude-0/mdb/sock;dbn
 $user = getenv('SHIFT_TEST_USER') ?: 'shift';
 $pass = getenv('SHIFT_TEST_PASS') ?: 'testpass';
 
+// ---- 対象の切り替え ----
+//   単体のサーバー：php tests/run.php
+//   WordPressのプラグイン：SHIFT_TEST_TARGET=wp SHIFT_TEST_WPDIR=... SHIFT_TEST_WPURL=... SHIFT_TEST_KEY=... php tests/run.php
+$wpMode = getenv('SHIFT_TEST_TARGET') === 'wp';
+$urlPrefix = $wpMode ? '/shift-app' : '';
+$tablePrefix = $wpMode ? (getenv('SHIFT_TEST_TABLE_PREFIX') ?: 'wp_shiftapp_') : '';
+
+/** テスト用のPDO：SQLの中のテーブル名を、WordPress では接頭辞つきに置き換える。 */
+class TestPdo extends PDO
+{
+    public static string $prefix = '';
+
+    public static function rw(string $sql): string
+    {
+        if (self::$prefix === '') {
+            return $sql;
+        }
+        return (string) preg_replace('/\b(FROM|JOIN|INTO|UPDATE|TABLE(?:\s+IF\s+NOT\s+EXISTS|\s+IF\s+EXISTS)?)(\s+)(stores|staff|periods|availability|submissions|rate_limits)\b/i', '$1$2`' . self::$prefix . '$3`', $sql);
+    }
+
+    public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): PDOStatement|false
+    {
+        return $fetchMode === null ? parent::query(self::rw($query)) : parent::query(self::rw($query), $fetchMode, ...$fetchModeArgs);
+    }
+
+    public function prepare(string $query, array $options = []): PDOStatement|false
+    {
+        return parent::prepare(self::rw($query), $options);
+    }
+
+    public function exec(string $statement): int|false
+    {
+        return parent::exec(self::rw($statement));
+    }
+}
+TestPdo::$prefix = $tablePrefix;
+
 $tmp = sys_get_temp_dir() . '/shift-test-' . bin2hex(random_bytes(4));
 mkdir($tmp . '/app', 0700, true);
 foreach (glob($root . '/app/*.{php,sql}', GLOB_BRACE) as $f) {
@@ -21,23 +58,32 @@ file_put_contents($tmp . '/app/config.php', '<?php return ' . var_export([
     'db_dsn' => $dsn, 'db_user' => $user, 'db_pass' => $pass, 'pepper' => $pepper, 'setup_secret' => $setupSecret,
 ], true) . ';');
 
-$pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-$pdo->exec('SET FOREIGN_KEY_CHECKS=0');
-foreach (['availability', 'submissions', 'periods', 'staff', 'stores', 'rate_limits'] as $t) {
-    $pdo->exec("DROP TABLE IF EXISTS $t");
+$pdo = new TestPdo($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+if (!$wpMode) {
+    $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+    foreach (['availability', 'submissions', 'periods', 'staff', 'stores', 'rate_limits'] as $t) {
+        $pdo->exec("DROP TABLE IF EXISTS $t");
+    }
+    $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 }
-$pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 
-$port = random_int(20000, 40000);
-$proc = proc_open(
-    [PHP_BINARY, '-S', "127.0.0.1:$port", '-t', $root . '/public', $root . '/public/index.php'],
-    [1 => ['file', $tmp . '/server.log', 'a'], 2 => ['file', $tmp . '/server.log', 'a']],
-    $pipes,
-    $root . '/public',
-    ['SHIFT_APP_DIR' => $tmp . '/app', 'PATH' => getenv('PATH') ?: '/usr/bin']
-);
+if ($wpMode) {
+    $port = (int) parse_url((string) getenv('SHIFT_TEST_WPURL'), PHP_URL_PORT);
+    $proc = null;
+} else {
+    $port = random_int(20000, 40000);
+    $proc = proc_open(
+        [PHP_BINARY, '-S', "127.0.0.1:$port", '-t', $root . '/public', $root . '/public/index.php'],
+        [1 => ['file', $tmp . '/server.log', 'a'], 2 => ['file', $tmp . '/server.log', 'a']],
+        $pipes,
+        $root . '/public',
+        ['SHIFT_APP_DIR' => $tmp . '/app', 'PATH' => getenv('PATH') ?: '/usr/bin']
+    );
+}
 register_shutdown_function(function () use ($proc, $tmp) {
-    proc_terminate($proc);
+    if ($proc !== null) {
+        proc_terminate($proc);
+    }
     @exec('rm -rf ' . escapeshellarg($tmp));
 });
 usleep(600000);
@@ -69,7 +115,7 @@ function http(string $method, string $path, ?array $json = null, array $headers 
         $h[] = 'Content-Type: ' . $ctype;
     }
     $ctx = stream_context_create(['http' => ['method' => $method, 'header' => implode("\r\n", $h), 'content' => $body ?? '', 'ignore_errors' => true, 'timeout' => 10]]);
-    $res = @file_get_contents("http://127.0.0.1:$port$path", false, $ctx);
+    $res = @file_get_contents("http://127.0.0.1:$port" . $GLOBALS['urlPrefix'] . $path, false, $ctx);
     $status = 0;
     $rh = [];
     foreach ($http_response_header ?? [] as $line) {
@@ -84,16 +130,21 @@ function http(string $method, string $path, ?array $json = null, array $headers 
     return ['status' => $status, 'body' => $res, 'json' => json_decode($res, true), 'headers' => $rh];
 }
 
-echo "== 初期設定 ==\n";
-$r = http('GET', '/setup');
-check('/setup の画面が出る', $r['status'] === 200 && str_contains($r['body'], '初期設定'));
-$r = http('POST', '/setup', null, [], 'secret=wrong&store=x', 'application/x-www-form-urlencoded');
-check('まちがった合言葉は断られる', $r['status'] === 403);
-$r = http('POST', '/setup', null, [], 'secret=' . $setupSecret . '&store=' . urlencode('テスト食堂'), 'application/x-www-form-urlencoded');
-check('合言葉が合えば、テーブルと接続キーができる', $r['status'] === 200 && preg_match('#class="key" id="key">([A-Za-z0-9_-]{43})<#', $r['body'], $km) === 1);
-$key = $km[1] ?? '';
-$r = http('GET', '/setup');
-check('初期設定のあとは、/setup が使えない', $r['status'] === 404);
+if ($wpMode) {
+    // WordPress では、管理画面で接続キーを作る（その動作は tests/run-wp.php で別に確かめる）。ここでは、作ってあるキーを使う。
+    $key = (string) getenv('SHIFT_TEST_KEY');
+} else {
+    echo "== 初期設定 ==\n";
+    $r = http('GET', '/setup');
+    check('/setup の画面が出る', $r['status'] === 200 && str_contains($r['body'], '初期設定'));
+    $r = http('POST', '/setup', null, [], 'secret=wrong&store=x', 'application/x-www-form-urlencoded');
+    check('まちがった合言葉は断られる', $r['status'] === 403);
+    $r = http('POST', '/setup', null, [], 'secret=' . $setupSecret . '&store=' . urlencode('テスト食堂'), 'application/x-www-form-urlencoded');
+    check('合言葉が合えば、テーブルと接続キーができる', $r['status'] === 200 && preg_match('#class="key" id="key">([A-Za-z0-9_-]{43})<#', $r['body'], $km) === 1);
+    $key = $km[1] ?? '';
+    $r = http('GET', '/setup');
+    check('初期設定のあとは、/setup が使えない', $r['status'] === 404);
+}
 $stored = $pdo->query('SELECT key_hash FROM stores')->fetchColumn();
 check('接続キーそのものは、保存されない', $stored !== $key && strlen((string) $stored) === 64);
 
@@ -104,7 +155,7 @@ check('キーなしは 401', http('POST', '/api/v1/connect')['status'] === 401);
 check('まちがったキーは 401', http('POST', '/api/v1/connect', null, ['Authorization' => 'Bearer ' . str_repeat('a', 43)])['status'] === 401);
 check('形式がちがうキーは 401', http('POST', '/api/v1/connect', null, ['Authorization' => 'Bearer short'])['status'] === 401);
 $r = http('POST', '/api/v1/connect', null, $auth);
-check('正しいキーで接続できる', $r['status'] === 200 && ($r['json']['storeName'] ?? '') === 'テスト食堂');
+check('正しいキーで接続できる', $r['status'] === 200 && ($r['json']['storeName'] ?? '') === ($wpMode ? (getenv('SHIFT_TEST_STORE_NAME') ?: 'テストサイト') : 'テスト食堂'));
 check('GETでconnectは使えない（404）', http('GET', '/api/v1/connect', null, $auth)['status'] === 404);
 
 echo "== スタッフの登録 ==\n";

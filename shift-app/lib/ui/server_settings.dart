@@ -117,7 +117,9 @@ class _ServerCardState extends State<ServerCard> {
             ),
           ] else ...[
             const Text(
-              'さくらのレンタルサーバーにスタッフ用のページを置くと、スタッフが自分のスマホ（アプリなし）で、希望を入れたり、確定シフトを見たりできます。サーバーの準備のしかたは、README の「サーバー」を見てください。',
+              'さくらのレンタルサーバーにスタッフ用のページを置くと、スタッフが自分のスマホ（アプリなし）で、希望を入れたり、確定シフトを見たりできます。'
+              'WordPress のプラグインを入れた場合は、URL は「https://サイト/shift-app」の形で、WordPress の「設定 → シフトアプリ連携」に出ます。'
+              '準備のしかたは、README を見てください。',
               style: TextStyle(fontSize: 12, color: C.muted, height: 1.6),
             ),
             const SizedBox(height: 12),

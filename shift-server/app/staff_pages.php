@@ -38,8 +38,8 @@ function pageShell(string $title, string $body, string $storeName = ''): string
         . '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
         . '<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">'
         . '<title>' . h($title) . '</title>'
-        . '<link rel="stylesheet" href="/assets/style.css"></head><body>' . $body
-        . '<script src="/assets/staff.js" defer></script></body></html>';
+        . '<link rel="stylesheet" href="' . h(assetBase()) . '/style.css"></head><body>' . $body
+        . '<script src="' . h(assetBase()) . '/staff.js" defer></script></body></html>';
 }
 
 /** @return list<array{d:int,closed:bool,holiday:?string}> */

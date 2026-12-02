@@ -5,13 +5,46 @@ import 'dart:io';
 import 'dart:math';
 
 class PhpServer {
-  PhpServer._(this.process, this.port, this.dir, this.setupSecret);
+  PhpServer._(this.process, this.port, this.dir, this.setupSecret, {this.wpDir});
   final Process process;
   final int port;
   final Directory dir;
   final String setupSecret;
+  final String? wpDir; // WordPress のプラグインに対してテストするときの、WordPress のフォルダ
 
-  String get baseUrl => 'http://127.0.0.1:$port';
+  bool get isWp => wpDir != null;
+
+  /// アプリに入れる「サーバーのURL」。WordPress のときは、入口（/shift-app）つき。
+  String get baseUrl => 'http://127.0.0.1:$port${isWp ? '/shift-app' : ''}';
+  String get _origin => 'http://127.0.0.1:$port';
+
+  /// 本物の WordPress（とテスト用のデータベース）に、プラグインを入れて動かす。
+  /// 環境変数 SHIFT_WP_DIR（既定：/tmp/claude-0/wpbuild/wpsite）に、wp-config.php つきの WordPress が必要。
+  static Future<PhpServer> startWp() async {
+    final wp = Platform.environment['SHIFT_WP_DIR'] ?? '/tmp/claude-0/wpbuild/wpsite';
+    final plugin = Directory('${Directory.current.path}/../shift-wp-plugin/shift-app-connect').absolute.path;
+    await Process.run('rm', ['-rf', '$wp/wp-content/plugins/shift-app-connect']);
+    await Process.run('cp', ['-r', plugin, '$wp/wp-content/plugins/shift-app-connect']);
+    final port = 20000 + Random().nextInt(20000);
+    final dir = await Directory.systemTemp.createTemp('shift-dart-wp-');
+    final p = await Process.start('php', ['-S', '127.0.0.1:$port', '-t', wp],
+        environment: {'WP_TEST_URL': 'http://127.0.0.1:$port', 'PATH': Platform.environment['PATH'] ?? '/usr/bin'});
+    p.stdout.drain<void>();
+    p.stderr.drain<void>();
+    final s = PhpServer._(p, port, dir, '', wpDir: wp);
+    await s._wpRun("update_option('permalink_structure', '/%postname%/'); activate_plugin('shift-app-connect/shift-app-connect.php');");
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    return s;
+  }
+
+  /// WordPress を読み込んで、PHPのコードを実行する。
+  Future<String> _wpRun(String code) async {
+    final f = File('${dir.path}/run.php');
+    f.writeAsStringSync("<?php \$_SERVER['HTTP_HOST']='127.0.0.1'; \$_SERVER['REQUEST_URI']='/'; require '$wpDir/wp-load.php'; "
+        "require_once ABSPATH.'wp-admin/includes/plugin.php'; $code");
+    final r = await Process.run('php', [f.path], environment: {'WP_TEST_URL': _origin, 'PATH': Platform.environment['PATH'] ?? '/usr/bin'});
+    return '${r.stdout}${r.stderr}';
+  }
 
   static String _rand(int n) {
     final r = Random.secure();
@@ -49,6 +82,10 @@ class PhpServer {
 
   /// データベースのテーブルを消して、初期設定（/setup）を、もう一度できる状態に戻す。
   Future<void> reset() async {
+    if (isWp) {
+      await _wpRun('ShiftAppConnect\\Installer::dropAll(); ShiftAppConnect\\Installer::createTables();');
+      return;
+    }
     final dsn = Platform.environment['SHIFT_TEST_DSN'] ?? 'mysql:unix_socket=/tmp/claude-0/mdb/sock;dbname=shifttest;charset=utf8mb4';
     final user = Platform.environment['SHIFT_TEST_USER'] ?? 'shift';
     final pass = Platform.environment['SHIFT_TEST_PASS'] ?? 'testpass';
@@ -64,6 +101,12 @@ class PhpServer {
 
   /// 初期設定ページを使って、お店と接続キーを作る。
   Future<String> setup(String storeName) async {
+    if (isWp) {
+      final out = await _wpRun('echo "KEY=" . ShiftAppConnect\\Admin::makeKey();');
+      final m = RegExp(r'KEY=([A-Za-z0-9_-]{43})').firstMatch(out);
+      if (m == null) throw StateError('WordPress で接続キーを作れませんでした: $out');
+      return m.group(1)!;
+    }
     final c = HttpClient();
     try {
       final req = await c.postUrl(Uri.parse('$baseUrl/setup'));

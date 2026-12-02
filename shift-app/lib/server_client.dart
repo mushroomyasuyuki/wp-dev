@@ -66,6 +66,9 @@ class ServerClient {
       final req = await client.openUrl(method, uri).timeout(timeout);
       req.followRedirects = false;
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $key');
+      // さくらのレンタルサーバー（CGI版PHP）では、Authorization ヘッダーがPHPに届かないことがある。
+      // そのため、同じキーを X-Shift-Key にも入れる。サーバーは、届いたほうを使う。
+      req.headers.set('X-Shift-Key', key);
       req.headers.set(HttpHeaders.acceptHeader, 'application/json');
       if (body != null) {
         req.headers.contentType = ContentType('application', 'json', charset: 'utf-8');

@@ -28,10 +28,21 @@ final class Config
     }
 }
 
-function db(): PDO
+/**
+ * データベース。単体のPHPでは PDO、WordPress のプラグインでは、WordPress の $wpdb を包んだ
+ * 同じ形の部品（db_factory）を使う。呼び出し側は、どちらかを意識しない。
+ *
+ * @return PDO|object
+ */
+function db(): object
 {
     static $pdo = null;
-    if ($pdo instanceof PDO) {
+    if (is_object($pdo)) {
+        return $pdo;
+    }
+    $factory = Config::get('db_factory');
+    if (is_callable($factory)) {
+        $pdo = $factory();
         return $pdo;
     }
     $dsn = (string) Config::get('db_dsn');
@@ -168,6 +179,12 @@ function cleanString(mixed $v, int $maxChars): string
 function isValidExtId(mixed $v): bool
 {
     return is_string($v) && (bool) preg_match('/^[A-Za-z0-9_-]{1,40}$/', $v);
+}
+
+/** CSS・JS の置き場所（URLの先頭）。単体のPHPは /assets、WordPress では、プラグインのフォルダのURL。 */
+function assetBase(): string
+{
+    return rtrim((string) Config::get('asset_base', '/assets'), '/');
 }
 
 function h(string $s): string
