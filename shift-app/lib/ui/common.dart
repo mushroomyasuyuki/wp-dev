@@ -164,10 +164,35 @@ List<int?> monthCells(Period p) {
 
 const sundayFirstLabels = ['日', '月', '火', '水', '木', '金', '土'];
 
+/// 土日の色（日本のカレンダーの慣習：土曜は青、日曜は赤）。文字の色と、薄い背景色。
+const satText = Color(0xFF1F5FA8);
+const satBg = Color(0xFFEEF4FF);
+const sunText = Color(0xFFC0392B);
+const sunBg = Color(0xFFFFF1F0);
+
+/// DateTime.weekday（1=月 … 7=日）に応じた文字色。平日は ink。
+Color weekdayTextColor(int weekday, {Color normal = C.ink}) =>
+    weekday == DateTime.saturday ? satText : (weekday == DateTime.sunday ? sunText : normal);
+
+/// 土日の薄い背景色。平日は null。
+Color? weekendBg(int weekday) =>
+    weekday == DateTime.saturday ? satBg : (weekday == DateTime.sunday ? sunBg : null);
+
 Widget weekdayHeader() => Row(
       children: [
-        for (final w in sundayFirstLabels)
-          Expanded(child: Center(child: Text(w, style: const TextStyle(fontSize: 12, color: C.muted)))),
+        for (var i = 0; i < 7; i++)
+          Expanded(
+            child: Center(
+              child: Text(
+                sundayFirstLabels[i],
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: i == 0 || i == 6 ? FontWeight.w700 : FontWeight.w400,
+                  color: i == 0 ? sunText : (i == 6 ? satText : C.muted),
+                ),
+              ),
+            ),
+          ),
       ],
     );
 

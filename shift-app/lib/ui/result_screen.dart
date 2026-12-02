@@ -228,7 +228,7 @@ class _ResultScreenState extends State<ResultScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text('$day', style: const TextStyle(fontSize: 12)),
+              Text('$day', style: TextStyle(fontSize: 12, color: weekdayTextColor(wd))),
               Text('$filled/$need', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: short ? C.badText : C.okText)),
             ],
           ),
