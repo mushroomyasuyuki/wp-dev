@@ -225,9 +225,9 @@ class _ServerPanelState extends State<_ServerPanel> {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        tooltip: '${s.name}さんにリンクを送る',
-                        icon: const Icon(Icons.ios_share),
+                      FilledButton.tonalIcon(
+                        icon: const Icon(Icons.send, size: 18),
+                        label: const Text('リンクを送る'),
                         onPressed: () {
                           final url = sync.linkFor(s.id);
                           if (url == null) return;
