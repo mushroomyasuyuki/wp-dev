@@ -3,18 +3,19 @@
 さくらのVPS などに置いて、**複数の組織（お客さん）のデータを分けて預かる**ための手順です。
 中身は、レンタルサーバー版と同じ PHP と MySQL です。違いは、管理コマンド `bin/admin.php` で、組織とお店を作ることです。
 
-> **まだ本物のVPSでは動かしていません。** 私の環境（PHP 8.3、MariaDB 10.11、PHP内蔵サーバー）で、組織どうしが混ざらないことのテストまでを行いました。nginx の設定と、OS の設定は、手順の例です。最初の1台で、必ず通しで確かめてください。
+> **動作確認の範囲**：さくらのVPS（Ubuntu 26.04 / nginx 1.28 / PHP 8.5 / MariaDB 11.8）で、https 経由のアプリ接続（「つながりました」）、バックアップの作成・別サーバーへの保管・復元までを、実際に確かめました。**確かめていないもの**：自動実行（cron）の翌日以降の動作、SSH の鍵のみログイン、バックアップ失敗時の通知、スタッフの申告リンクを使った通し操作。
 
-## 1. サーバーの準備（Ubuntu 24.04 LTS を想定）
+## 1. サーバーの準備（Ubuntu LTS）
 ```bash
 sudo apt update && sudo apt -y upgrade
-sudo apt -y install nginx php8.3-fpm php8.3-mysql php8.3-mbstring mariadb-server certbot python3-certbot-nginx ufw unattended-upgrades
+sudo apt -y install nginx php-fpm php-mysql php-mbstring mariadb-server certbot python3-certbot-nginx ufw unattended-upgrades
 ```
-- **ファイアウォール**：SSH（22）と https（80/443）だけを開けます。
+- **ファイアウォール**：SSH（22）と https（80/443）だけを開けます。**さくらのVPSは、OS の ufw とは別に、コントロールパネルの「パケットフィルター」でも、TCP 22/80/443 を許可する必要があります**（忘れると、証明書の取得が「Timeout during connect」で失敗します）。
 ```bash
 sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable
 ```
 - **SSH**：パスワードでのログインをやめ、鍵だけにします（`/etc/ssh/sshd_config` の `PasswordAuthentication no`、`PermitRootLogin no`）。
+- **umask に注意**：作業中に `umask 077` を使った場合は、ファイルを置く前に `umask 022` に戻します（戻さないと、`/var/www/shift` が root 専用になり、nginx や PHP から読めません）。
 - **自動更新**：`unattended-upgrades` を有効にします（セキュリティ更新が自動で入ります）。
 
 ## 2. データベース
@@ -38,7 +39,7 @@ sudo mysql -e "CREATE DATABASE shift CHARACTER SET utf8mb4; CREATE USER 'shift'@
 ```bash
 sudo chown -R root:www-data /var/www/shift/app && sudo chmod 750 /var/www/shift/app && sudo chmod 640 /var/www/shift/app/config.php
 ```
-`public/index.php` の `$appDir` は、`/var/www/shift/app` に書き換えます。
+`public/index.php` は書き換えません。`app` の場所は、次の nginx 設定の `fastcgi_param SHIFT_APP_DIR` で渡します。
 
 ## 4. nginx
 `/etc/nginx/sites-available/shift`（`shift.example.jp` は、自分のドメインに）：
@@ -52,12 +53,12 @@ server {
 
     location /assets/ { try_files $uri =404; expires 1h; }
     location ~ /\. { deny all; }
-    location / { try_files /index.php$is_args$args =404; }
+    location / { rewrite ^ /index.php last; }
     location = /index.php {
         include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+        fastcgi_pass unix:/run/php/php8.5-fpm.sock;   # 入れた PHP の版に合わせる（ls /run/php/）
         fastcgi_param SCRIPT_FILENAME $document_root/index.php;
-        fastcgi_param HTTP_X_SHIFT_KEY $http_x_shift_key;
+        fastcgi_param SHIFT_APP_DIR /var/www/shift/app;
     }
 }
 ```
@@ -65,7 +66,9 @@ server {
 sudo ln -s /etc/nginx/sites-available/shift /etc/nginx/sites-enabled/ && sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d shift.example.jp
 ```
-PHP の設定（`/etc/php/8.3/fpm/php.ini`）：`expose_php = Off`、`display_errors = Off`。
+**注意**：`try_files /index.php …` と書くと、PHP が動かず、index.php の中身がそのまま返ります。必ず `rewrite ^ /index.php last;` を使います。
+**証明書**：さくらの共有ドメイン（`*.vs.sakura.ne.jp`）は、Let's Encrypt の発行回数の上限に当たりやすいので、**自分のドメインのサブドメイン**（DNS の A レコードを VPS に向ける）を使います。
+PHP の設定（`/etc/php/<版>/fpm/php.ini`）：`expose_php = Off`、`display_errors = Off`。
 
 ## 5. 組織とお店を作る
 ```bash
@@ -89,8 +92,33 @@ sudo -u www-data php bin/admin.php store:add 1 "渋谷店"
 - アプリの設定に、URL と接続キーを入れて「つなぐ」。
 
 ## 7. 運用
-- **バックアップ**：毎日、データベースをダンプして、**別の場所**に保存します（例：`mysqldump shift | gzip` を、別サーバーかオブジェクトストレージへ）。**戻せることを、一度は実際に試してください。**
+- **バックアップ**：下の「8. バックアップ」のとおりです。**戻せることを、一度は実際に試してください。**
 - **更新**：OS と PHP の更新は、自動更新に任せ、月に一度は、再起動が必要な更新が残っていないかを確認します。
 - **ログ**：URL にトークンが入るため、`/var/log/nginx/` は、管理者だけが読める設定のままにします。ログは、一定期間で消します（logrotate）。
 - **監視**：`/healthz` を、外部の死活監視（無料のものでよい）で見ます。
 - **個人情報**：スタッフの表示名・希望・確定シフトを預かります。利用規約・プライバシーポリシーに書き、データの削除の依頼（`org:delete`）に応じられる手順を決めておきます。
+
+## 8. バックアップ（実際に使った構成）
+毎日 3:17 に、`/usr/local/sbin/shift-backup.sh` を cron（`/etc/cron.d/shift-backup`）で実行します。
+1. `mariadb-dump --single-transaction` → gzip → 中身の確認（`CREATE TABLE stores` があるか）
+2. `gpg --symmetric`（AES256）で暗号化。**パスフレーズは `/root/.backup-pass`（root のみ読める）**
+3. 3か所に保存：VPS の `/var/backups/shift`、パソコン取り込み用の `~/backups`、別のサーバー（レンタルサーバーの `shift-backup/`、scp）
+4. 別サーバー側のサイズが一致するか確認し、古いもの（VPS 14日／取り込み用 30日／別サーバー 60日）を消す
+5. 成功は `logger -t shift-backup` で記録（`journalctl -t shift-backup` で見る）
+
+**別サーバーへの送り先の準備**：専用の ed25519 鍵を作り、送り先の `authorized_keys` に `from="VPSのIP"` を付けて登録します。送り先が FreeBSD などで csh の場合、リモートで実行するコマンドに `2>&1` は使えません。IPv6 でつながらない時は `-4` を付けます。
+
+**復元テスト**（本番に触れない）：
+```bash
+sudo mariadb -e "CREATE DATABASE shiftrestore CHARACTER SET utf8mb4"
+sudo bash -c 'zcat "$(ls -t /var/backups/shift/shift-*.sql.gz | head -1)" | mariadb shiftrestore'
+# shift と shiftrestore の stores / staff / organizations の件数を比べる
+sudo mariadb -e "DROP DATABASE shiftrestore"
+```
+**必ず保管するもの**（パスワード管理アプリなど、サーバーの外へ）：暗号化パスフレーズ、`config.php` の `pepper`、データベースのパスワード。**パスフレーズを失うと、バックアップは開けません。`pepper` を失うと、接続キーとスタッフのリンクが、すべて無効になります。**
+
+## 9. 復旧の手順（サーバーが消えた場合）
+1. 新しい VPS に、1〜4 を行う（`config.php` は、保管した `pepper` で作る）
+2. 別サーバーから、最新の `shift-*.sql.gz.gpg` を取り出し、`gpg -d` で復号（パスフレーズが必要）
+3. `zcat … | mariadb shift` で復元
+4. ドメインの A レコードを、新しい IP に向ける
