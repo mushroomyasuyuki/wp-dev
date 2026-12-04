@@ -5,7 +5,7 @@
   python3 build.py shift --fragment # 本文だけ（WordPress の「カスタム HTML」ブロックなどに貼る用）
 【　】（未記入の印）が残っていると、公開用の HTML は、作らない。
 """
-import html, re, sys
+import html, json, re, sys
 from pathlib import Path
 
 here = Path(__file__).parent
@@ -23,6 +23,11 @@ def strip_comments(t): return re.sub(r'<!--.*?-->', '', t, flags=re.S)
 
 app_md = strip_comments(src.read_text(encoding='utf-8')).strip()
 common_md = strip_comments((here / 'common.md').read_text(encoding='utf-8')).strip()
+op = json.loads((here / 'operator.json').read_text(encoding='utf-8'))
+def fill(t):
+    return (t.replace('{{運営者名}}', op['name']).replace('{{代表者}}', op['representative'])
+             .replace('{{所在地}}', op['address']).replace('{{メール}}', op['email']))
+app_md, common_md = fill(app_md), fill(common_md)
 title_m = re.match(r'# (.+)', app_md)
 title = title_m.group(1) if title_m else app
 body_md = app_md[title_m.end():].strip() if title_m else app_md
