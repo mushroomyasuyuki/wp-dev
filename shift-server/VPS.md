@@ -115,6 +115,12 @@ sudo -u www-data php bin/admin.php store:add 1 "渋谷店"
 
 **別サーバーへの送り先の準備**：専用の ed25519 鍵を作り、送り先の `authorized_keys` に `from="VPSのIP"` を付けて登録します。送り先が FreeBSD などで csh の場合、リモートで実行するコマンドに `2>&1` は使えません。IPv6 でつながらない時は `-4` を付けます。
 
+**失敗の通知**（`ops/` の2つの script）：
+- `shift-backup-notify.sh`：cron がこれを呼び、中で `shift-backup.sh` を実行。**失敗したら**、別サーバーの `sendmail` 経由で、メールを送る。
+- `shift-backup-report.sh`：毎週月曜 9:03 に、最新のバックアップの日付・ディスクの使用量を、メールで送る。**このメールが届かない週は、VPS かバックアップに異常がある**。
+- 通知先は `/etc/shift-backup.mail`（1行、root だけが読める。**リポジトリには置かない**）。`/usr/local/sbin/` に置いて、`/etc/cron.d/shift-backup` を `17 3 * * * root …notify.sh` と `3 9 * * 1 root …report.sh` にする。
+- 限界：VPS が止まった時、別サーバーにつながらない時は、失敗の通知が届かない（週次レポートが届かないことで、気づく）。
+
 **復元テスト**（本番に触れない）：
 ```bash
 sudo mariadb -e "CREATE DATABASE shiftrestore CHARACTER SET utf8mb4"
