@@ -2,7 +2,7 @@
     <!-- サーバー（スタッフのページ）との通信だけに使う。通信は https のみ。 -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="シフト作成"
+        android:label="シフトまるっと"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
