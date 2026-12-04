@@ -15,6 +15,7 @@ h1{font-size:22px;margin:4px 0 12px}h2{font-size:18px;margin:0 0 8px}h3{font-siz
 .stat{margin:0 0 8px}
 .btn{display:block;width:100%;min-height:48px;border-radius:12px;border:1px solid var(--accent);background:var(--card);color:var(--accent);font:inherit;font-weight:700;cursor:pointer}
 .btn.primary{background:var(--accent);color:#fff;font-size:17px;min-height:54px;margin-top:12px}
+.btn.primary.done{background:var(--ok-bg);color:var(--ok);border:2px solid var(--ok)}
 .btn.ghost{display:inline-block;width:auto;padding:0 14px}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .quick{display:flex;gap:8px;margin:8px 0}

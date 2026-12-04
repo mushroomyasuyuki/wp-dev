@@ -4,7 +4,18 @@
   const MARKS = ['–', '○', '△', '×'];
   const LABELS = ['未入力', '出られる', '迷う', '出られない'];
 
+  // 提出ボタンの見た目：提出前は青緑「この内容で提出する」、提出後は緑「✓ 提出済み」。内容を変えたら、提出前に戻る。
+  const LABEL_TODO = 'この内容で提出する';
+  const LABEL_DONE = '✓ 提出済み';
+  let submitBtn = null;
+  function markDone(done) {
+    if (!submitBtn) return;
+    submitBtn.classList.toggle('done', done);
+    submitBtn.textContent = done ? LABEL_DONE : LABEL_TODO;
+  }
+
   function setValue(btn, v) {
+    if (Number(btn.dataset.v) !== v) markDone(false);
     btn.dataset.v = String(v);
     btn.className = btn.className.replace(/\bv[0-3]\b/, 'v' + v);
     const mk = btn.querySelector('.mk');
@@ -37,6 +48,9 @@
     }));
 
     const submit = section.querySelector('[data-action="submit"]');
+    submitBtn = submit;
+    const noteEl = section.querySelector('#note');
+    if (noteEl) noteEl.addEventListener('input', () => markDone(false));
     if (submit) submit.addEventListener('click', async () => {
       const payload = {};
       days.forEach((b) => {
@@ -57,6 +71,7 @@
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.ok) {
           say('提出しました。締切までは、何度でも直せます。', 'good');
+          markDone(true);
         } else {
           say(data.message || '送れませんでした。もう一度お試しください。', 'err');
         }

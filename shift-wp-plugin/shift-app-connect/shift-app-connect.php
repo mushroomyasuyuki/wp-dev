@@ -3,7 +3,7 @@
  * Plugin Name:       シフト作成アプリ連携
  * Plugin URI:        https://example.com/
  * Description:       シフト作成アプリ（Android）と連携して、スタッフが自分のスマホ（アプリなし）で、希望の入力と確定シフトの閲覧をできるようにするプラグイン。
- * Version:           0.1.1
+ * Version:           0.1.2
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Author:            Your Company
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SHIFTAPP_VERSION', '0.1.1');
+define('SHIFTAPP_VERSION', '0.1.2');
 define('SHIFTAPP_DIR', plugin_dir_path(__FILE__));
 define('SHIFTAPP_URL', plugin_dir_url(__FILE__));
 define('SHIFTAPP_ROUTE', 'shift-app'); // サイトのURLの後ろにつく入口の名前

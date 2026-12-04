@@ -141,7 +141,7 @@ function renderAvailability(array $staff, array $p): string
         $html .= '<p class="muted">締切：' . (int) substr($deadline, 5, 2) . '/' . (int) substr($deadline, 8, 2) . ' の終わりまで' . ($over ? '（締切を過ぎました）' : '') . '</p>';
     }
     if ($submitted) {
-        $html .= '<p class="ok" role="status">提出済みです（' . h(substr((string) $submitted['submitted_at'], 5, 11)) . '）。締切までは、何度でも直せます。</p>';
+        $html .= '<p class="ok" role="status">提出済みです（' . h(substr((string) $submitted['submitted_at'], 5, 11)) . '）。' . ($over ? '' : '締切までは、何度でも直せます。') . '</p>';
     }
     if ($over) {
         $html .= '<p class="warn">締切を過ぎたので、入力できません。変えたいときは、お店の人に伝えてください。</p>';
@@ -175,7 +175,8 @@ function renderAvailability(array $staff, array $p): string
     $html .= '<p class="muted small">日付をタップするたびに ○ → △ → × → 未入力 と切り替わります。未入力の日は「△」として扱われます。</p>';
     $html .= '<label class="field">ひとこと（任意）<textarea id="note" rows="2" maxlength="200" placeholder="例：1/15は18時まで"' . ($over ? ' disabled' : '') . '>'
         . h((string) ($submitted['note'] ?? '')) . '</textarea></label>';
-    $html .= '<button type="button" class="btn primary" data-action="submit"' . ($over ? ' disabled' : '') . '>この内容で提出する</button>';
+    $html .= '<button type="button" class="btn primary' . ($submitted ? ' done' : '') . '" data-action="submit"' . ($over ? ' disabled' : '') . '>'
+        . ($submitted ? '✓ 提出済み' : 'この内容で提出する') . '</button>';
     $html .= '<p id="msg" class="msg" role="status" aria-live="polite"></p>';
     return $html . '</section>';
 }

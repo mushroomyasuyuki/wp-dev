@@ -219,6 +219,9 @@ $submit($t1, ['period' => 'p1', 'days' => ['1' => 1, '2' => 2, '4' => 3, '5' => 
 $r = http('GET', '/s/' . $t1);
 check('入力したメモは、エスケープして表示される', str_contains($r['body'], '1/15は18時まで&lt;script&gt;') && !str_contains($r['body'], '<script>1'));
 check('提出済みの表示が出る', str_contains($r['body'], '提出済みです'));
+check('提出済みなら、ボタンは「✓ 提出済み」（緑）', str_contains($r['body'], 'btn primary done') && str_contains($r['body'], '✓ 提出済み'));
+$r2 = http('GET', '/s/' . $t2);
+check('未提出なら、ボタンは「この内容で提出する」（青緑）', !str_contains($r2['body'], 'btn primary done') && str_contains($r2['body'], 'この内容で提出する'));
 check('範囲外の日は 400', $submit($t1, ['period' => 'p1', 'days' => ['32' => 1]])['status'] === 400);
 check('0日は 400', $submit($t1, ['period' => 'p1', 'days' => ['0' => 1]])['status'] === 400);
 check('値が範囲外（4）は 400', $submit($t1, ['period' => 'p1', 'days' => ['3' => 4]])['status'] === 400);
@@ -237,6 +240,11 @@ http('PUT', '/api/v1/periods/p2', ['year' => 2027, 'month' => 2, 'status' => 'co
 check('締切を過ぎた月は 409', $submit($t1, ['period' => 'p2', 'days' => ['3' => 1]])['status'] === 409);
 $r = http('GET', '/s/' . $t1);
 check('締切を過ぎた月は、入力できない表示になる', str_contains($r['body'], '締切を過ぎました'));
+$pdo->exec("INSERT INTO submissions (period_id, staff_id, note, submitted_at) SELECT p.id, s.id, '', '2000-01-01 00:00:00' FROM periods p JOIN staff s ON s.store_id = p.store_id WHERE p.ext_id = 'p2' AND s.ext_id = 's1'");
+$r = http('GET', '/s/' . $t1);
+preg_match('#<section class="card" data-period="p2".*?</section>#s', $r['body'], $m2);
+$sec2 = $m2[0] ?? '';
+check('締切後は、提出済みでも「何度でも直せます」を出さない（2月の枠だけを見る）', str_contains($sec2, '提出済みです') && !str_contains($sec2, '何度でも直せます'), substr($sec2, 0, 200));
 
 echo "== 希望の取り込み（店長） ==\n";
 $r = http('GET', '/api/v1/periods/p1/availability', null, $auth);

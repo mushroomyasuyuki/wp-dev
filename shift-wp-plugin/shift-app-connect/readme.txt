@@ -4,7 +4,7 @@ Tags: shift, schedule, staff, attendance
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.1.1
+Stable tag: 0.1.2
 License: GPLv2 or later
 
 シフト作成アプリ（Android）と連携して、スタッフが自分のスマホ（アプリなし）で、希望を入力したり、確定シフトを見たりできるようにします。
@@ -39,3 +39,7 @@ License: GPLv2 or later
 
 = 0.1.1 =
 * 共通の中心部分を更新（複数の組織を預かるモード用の追加。このプラグインの動作は変わりません）。
+
+= 0.1.2 =
+* スタッフのページ：提出ボタンの色を、提出前（青緑）と提出後（緑「✓ 提出済み」）で変えた。内容を変えると、提出前に戻る。
+* スタッフのページ：締切を過ぎたあとは、「締切までは、何度でも直せます」を出さない。
