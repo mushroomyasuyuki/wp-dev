@@ -1,7 +1,7 @@
 name: meishi_app
 description: "A new Flutter project."
 publish_to: 'none'
-version: 1.0.4+3040
+version: 1.0.5+3050
 
 environment:
   sdk: ^3.14.0

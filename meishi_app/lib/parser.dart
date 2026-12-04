@@ -21,11 +21,24 @@ BizCard parseCard(List<OcrLine> lines) {
     r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+',
   );
   final reUrl = RegExp(r'(?:https?://|www\.)[^\s]+', caseSensitive: false);
+  // 日本の形式（市外局番0から）に加えて、国際形式（+1 (202) 555-0148、+81 3-1234-5678）と
+  // 北米形式（(202) 555-0148、202-555-0148）を、電話番号として扱う
   final rePhone = RegExp(
-    r'(?<!\d)0\d{1,4}-\d{1,4}-\d{3,4}(?!\d)|(?<!\d)0\d{9,10}(?!\d)',
+    r'(?<!\d)0\d{1,4}-\d{1,4}-\d{3,4}(?!\d)|(?<!\d)0\d{9,10}(?!\d)'
+    r'|\+\d{1,3}[\s.\-]?\(?\d{1,4}\)?(?:[\s.\-]?\d{2,5}){2,4}'
+    r'|(?<![\d\-])\(\d{3}\)\s?\d{3}[\s.\-]\d{4}(?!\d)'
+    r'|(?<![\d\-])\d{3}[\s.\-]\d{3}[\s.\-]\d{4}(?!\d)',
   );
   final reAddr = RegExp(
     r'〒|(?<!\d)\d{3}-\d{4}(?!\d)|北海道|東京都|京都府|大阪府|[^\s]{2,3}県',
+  );
+  // 英語の住所：「1600 Main Street」「Suite 200」「Washington, DC 20500」「P.O. Box 12」など
+  final reAddrEn = RegExp(
+    r'^\d{1,6}\s+[A-Za-z0-9.\- ]+\s(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Way|Place|Pl|Court|Ct|Plaza|Parkway|Pkwy)\b'
+    r'|\b[A-Z]{2}\s+\d{5}(?:-\d{4})?\b'
+    r'|\b(?:Suite|Ste|Floor|Fl|Unit|Room)\s*\.?\s*#?\d+'
+    r'|^P\.?O\.?\s*Box\s+\d+',
+    caseSensitive: false,
   );
   final reBuild = RegExp(r'ビル|タワー|階|\d+F|センター|マンション|\d丁目|号室');
   final reCompany = RegExp(
@@ -133,7 +146,7 @@ BizCard parseCard(List<OcrLine> lines) {
       continue;
     }
     // 6. 住所（直後の建物名の行もつなげる）
-    if (reAddr.hasMatch(t)) {
+    if (reAddr.hasMatch(t) || reAddrEn.hasMatch(t)) {
       addr.add(t);
       lastWasAddress = true;
       continue;
@@ -190,10 +203,21 @@ BizCard parseCard(List<OcrLine> lines) {
   for (final l in rest) {
     // 先頭・末尾の読点などは、判定の前に取り除く（「山田太郎、」を氏名として見つけるため）
     final compact = trimStrayMarks(l.text).replaceAll(RegExp(r'\s'), '');
-    final ok =
+    final jaOk =
         compact.length >= 2 &&
         compact.length <= 8 &&
         !RegExp(r'[0-9@:/.,()\-]').hasMatch(compact);
+    // 英字の氏名：「John Smith」「Mary Ann Lee」「Dr. Taro Yamada」のような、頭が大文字の2〜4語
+    final words = trimStrayMarks(l.text).split(RegExp(r'\s+'));
+    final enOk =
+        words.length >= 2 &&
+        words.length <= 4 &&
+        words.every(
+          (w) => RegExp(r"^(?:[A-Z][A-Za-z'\-]+\.?|[A-Z]\.)$").hasMatch(w),
+        ) &&
+        !reCompany.hasMatch(l.text) &&
+        !reTitle.hasMatch(l.text);
+    final ok = jaOk || enOk;
     if (ok && (best == null || l.height > best.height)) best = l;
   }
   if (best != null) {
