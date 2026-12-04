@@ -59,4 +59,27 @@ void main() {
     expect(r.cards.map((c) => c.name).toList(), ['A', 'B', 'C']);
     expect(r.cards[0].createdAt.isAfter(r.cards[1].createdAt), isTrue);
   });
+
+  test('グループ列を読む（複数は「／」「、」「,」で区切る）', () {
+    final r = cardsFromRows(
+      parseCsv('氏名,グループ\n山田,取引先／友人\n佐藤,"取引先,セミナー"\n鈴木,\n'),
+    );
+    expect(r.groups, [
+      ['取引先', '友人'],
+      ['取引先', 'セミナー'],
+      <String>[],
+    ]);
+  });
+
+  test('グループ列がない古い形式のCSVも、そのまま読める', () {
+    final r = cardsFromRows(parseCsv('氏名,会社名\n山田,A社\n'));
+    expect(r.cards.length, 1);
+    expect(r.groups, [<String>[]]);
+  });
+
+  test('グループ名の区切りと重複', () {
+    expect(splitGroupNames('取引先／友人／取引先'), ['取引先', '友人']);
+    expect(splitGroupNames(' 取引先 、 友人 '), ['取引先', '友人']);
+    expect(splitGroupNames(''), isEmpty);
+  });
 }

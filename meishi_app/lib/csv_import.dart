@@ -78,6 +78,7 @@ List<List<String>> parseCsv(String text) {
 
 const _synonyms = <String, List<String>>{
   'name': ['氏名', '名前', 'お名前', 'name', 'fullname'],
+  'group': ['グループ', 'タブ', '分類', 'group', 'groups', 'tag', 'tags'],
   'companyKana': [
     '会社名よみがな',
     '会社名ふりがな',
@@ -129,6 +130,7 @@ const _defaultOrder = [
   'memo',
   'created',
   'companyKana',
+  'group',
 ];
 
 String _norm(String s) => s.replaceAll(RegExp(r'[\s　"()（）]'), '').toLowerCase();
@@ -144,8 +146,17 @@ String? _fieldOf(String header) {
 class CsvResult {
   final List<BizCard> cards;
   final bool hadHeader;
-  const CsvResult(this.cards, this.hadHeader);
+  final List<List<String>> groups; // cards と同じ並び。各名刺のグループ名（なければ空）
+  const CsvResult(this.cards, this.hadHeader, [this.groups = const []]);
 }
+
+/// 「取引先／友人」「取引先,友人」「取引先、友人」「取引先;友人」を、グループ名の一覧に分ける。
+List<String> splitGroupNames(String s) => s
+    .split(RegExp(r'[／/、,;；|｜]'))
+    .map((e) => e.trim())
+    .where((e) => e.isNotEmpty)
+    .toSet()
+    .toList();
 
 /// 行と列から名刺を作る。1行目に項目名があればそれで列を判断し、なければ書き出しCSVの順番とみなす。
 CsvResult cardsFromRows(List<List<String>> rows, {DateTime? now}) {
@@ -163,6 +174,7 @@ CsvResult cardsFromRows(List<List<String>> rows, {DateTime? now}) {
     );
   }
   final cards = <BizCard>[];
+  final groups = <List<String>>[];
   for (final r in data) {
     final v = <String, String>{};
     for (var i = 0; i < cols.length && i < r.length; i++) {
@@ -208,6 +220,7 @@ CsvResult cardsFromRows(List<List<String>> rows, {DateTime? now}) {
         updatedAt: at,
       ),
     );
+    groups.add(splitGroupNames(v['group'] ?? ''));
   }
-  return CsvResult(cards, hasHeader);
+  return CsvResult(cards, hasHeader, groups);
 }

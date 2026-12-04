@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../contacts.dart';
 import '../delete_dialog.dart';
+import '../group_ui.dart';
 import '../main.dart';
 import '../models.dart';
 import 'confirm_screen.dart';
@@ -20,6 +21,8 @@ class DetailScreen extends StatefulWidget {
 
 class _DetailScreenState extends State<DetailScreen> {
   BizCard? _c;
+  List<String> _groupNames = [];
+  Set<int> _groupIds = {};
 
   @override
   void initState() {
@@ -29,7 +32,18 @@ class _DetailScreenState extends State<DetailScreen> {
 
   Future<void> _load() async {
     final c = await repo.get(widget.id);
-    if (mounted) setState(() => _c = c);
+    final ids = await repo.groupIdsOf(widget.id);
+    final all = await repo.groups();
+    if (mounted) {
+      setState(() {
+        _c = c;
+        _groupIds = ids;
+        _groupNames = [
+          for (final g in all)
+            if (ids.contains(g.id)) g.name,
+        ];
+      });
+    }
   }
 
   Future<void> _open(String url) async {
@@ -154,6 +168,17 @@ class _DetailScreenState extends State<DetailScreen> {
             url: c.url.startsWith('http') ? c.url : 'https://${c.url}',
           ),
           row(Icons.notes, 'メモ', c.memo),
+          ListTile(
+            leading: const Icon(Icons.folder_open_outlined),
+            title: Text(_groupNames.isEmpty ? 'なし' : _groupNames.join('、')),
+            subtitle: const Text('グループ（タップして変更）'),
+            onTap: () async {
+              final r = await pickGroups(context, _groupIds);
+              if (r == null) return;
+              await repo.setGroups(widget.id, r);
+              _load();
+            },
+          ),
           const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),

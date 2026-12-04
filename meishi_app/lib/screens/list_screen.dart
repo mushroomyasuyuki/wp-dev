@@ -7,7 +7,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../db.dart';
 import '../main.dart';
+import '../group_ui.dart';
 import '../kana.dart';
 import '../models.dart';
 import '../ocr.dart';
@@ -35,6 +37,10 @@ class _ListScreenState extends State<ListScreen> {
   String? _row; // 50音の行（null=すべて）
   bool _sort50 = false; // 50音順に並べる
   String? _busy; // 処理中の表示（nullなら非表示）
+  List<CardGroup> _groups = [];
+  int? _groupId; // 選んでいるグループ（nullなら「すべて」）
+  final Set<int> _picked = {}; // 長押しで選んだ名刺（まとめて操作）
+  bool get _selecting => _picked.isNotEmpty;
   static const _kCapturing = 'capturing';
 
   @override
@@ -101,7 +107,10 @@ class _ListScreenState extends State<ListScreen> {
 
   Future<void> _reload() async {
     final (from, to) = _range();
-    var r = await repo.search(_q, from: from, to: to);
+    final groups = await repo.groups();
+    if (_groupId != null && !groups.any((g) => g.id == _groupId))
+      _groupId = null; // 削除されたグループを選んだままにしない
+    var r = await repo.search(_q, from: from, to: to, groupId: _groupId);
     // 50音の行で絞り込み、行を選んでいるとき・50音順のときは読みの順に並べる
     if (_row != null) {
       r = r.where((c) => gojuonRow(c, company: _byCompany) == _row).toList();
@@ -109,7 +118,13 @@ class _ListScreenState extends State<ListScreen> {
     if (_row != null || _sort50) {
       r.sort((a, b) => compareByReading(a, b, company: _byCompany));
     }
-    if (mounted) setState(() => _cards = r);
+    if (mounted) {
+      setState(() {
+        _cards = r;
+        _groups = groups;
+        _picked.removeWhere((id) => !r.any((c) => c.id == id));
+      });
+    }
   }
 
   Future<void> _pickRange() async {
@@ -258,6 +273,78 @@ class _ListScreenState extends State<ListScreen> {
         ),
       ],
     );
+  }
+
+  /// グループのタブ（すべて｜取引先｜友人…｜＋）。タブの長押しで、名前の変更・削除。
+  Widget _groupTabs() {
+    return SizedBox(
+      height: 56,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ChoiceChip(
+              label: const Text('すべて'),
+              selected: _groupId == null,
+              onSelected: (_) {
+                _groupId = null;
+                _reload();
+              },
+            ),
+          ),
+          for (final g in _groups)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: GestureDetector(
+                onLongPress: () async {
+                  if (await groupMenu(context, g)) _reload();
+                },
+                child: ChoiceChip(
+                  label: Text('${g.name} ${g.count}'),
+                  selected: _groupId == g.id,
+                  onSelected: (_) {
+                    _groupId = g.id;
+                    _reload();
+                  },
+                ),
+              ),
+            ),
+          ActionChip(
+            avatar: const Icon(Icons.add, size: 18),
+            label: const Text('グループ'),
+            onPressed: () async {
+              final n = await askGroupName(context);
+              if (n == null) return;
+              _groupId = await repo.addGroup(n);
+              _reload();
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 長押しで選んだ名刺を、まとめてグループに入れる／外す。
+  Future<void> _bulkAdd() async {
+    final gid = await pickOneGroup(context);
+    if (gid == null) return;
+    await repo.addCardsToGroup(_picked, gid);
+    final n = _picked.length;
+    _picked.clear();
+    await _reload();
+    if (mounted)
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$n枚をグループに入れました')));
+  }
+
+  Future<void> _bulkRemove() async {
+    final gid = _groupId;
+    if (gid == null) return;
+    await repo.removeCardsFromGroup(_picked, gid);
+    _picked.clear();
+    await _reload();
   }
 
   Widget _chips() {
@@ -430,13 +517,32 @@ class _ListScreenState extends State<ListScreen> {
         ),
       );
     }
-    if (card != null && mounted) _go(ConfirmScreen(card: card));
+    if (card != null && mounted)
+      _go(ConfirmScreen(card: card, initialGroupId: _groupId));
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('名刺まるっと'),
+      leading: _selecting
+          ? IconButton(
+              tooltip: '選択をやめる',
+              icon: const Icon(Icons.close),
+              onPressed: () => setState(_picked.clear),
+            )
+          : null,
+      title: Text(_selecting ? '${_picked.length}枚を選択中' : '名刺まるっと'),
+      actions: [
+        if (_selecting) ...[
+          TextButton.icon(
+            onPressed: _bulkAdd,
+            icon: const Icon(Icons.folder_open_outlined),
+            label: const Text('グループに入れる'),
+          ),
+          if (_groupId != null)
+            TextButton(onPressed: _bulkRemove, child: const Text('このグループから外す')),
+        ],
+      ],
       bottom: PreferredSize(
         preferredSize: const Size.fromHeight(60),
         child: Padding(
@@ -457,6 +563,7 @@ class _ListScreenState extends State<ListScreen> {
         Column(
           children: [
             _actionRow(),
+            _groupTabs(),
             _chips(),
             _gojuonBar(),
             Expanded(
@@ -473,8 +580,20 @@ class _ListScreenState extends State<ListScreen> {
                       separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (_, i) {
                         final c = _cards[i];
+                        final picked = _picked.contains(c.id);
                         return ListTile(
-                          leading: _Thumb(c.thumbPath),
+                          selected: picked,
+                          selectedTileColor: Theme.of(context)
+                              .colorScheme
+                              .primaryContainer
+                              .withValues(alpha: 0.4),
+                          leading: picked
+                              ? const SizedBox(
+                                  width: 64,
+                                  height: 44,
+                                  child: Icon(Icons.check_circle),
+                                )
+                              : _Thumb(c.thumbPath),
                           title: Text(c.name.isEmpty ? '(氏名なし)' : c.name),
                           subtitle: Text(
                             [
@@ -486,7 +605,22 @@ class _ListScreenState extends State<ListScreen> {
                             '${c.createdAt.month}/${c.createdAt.day}',
                             style: const TextStyle(color: Colors.grey),
                           ),
-                          onTap: () => _go(DetailScreen(id: c.id!)),
+                          onLongPress: () => setState(
+                            () => picked
+                                ? _picked.remove(c.id)
+                                : _picked.add(c.id!),
+                          ),
+                          onTap: () {
+                            if (_selecting) {
+                              setState(
+                                () => picked
+                                    ? _picked.remove(c.id)
+                                    : _picked.add(c.id!),
+                              );
+                            } else {
+                              _go(DetailScreen(id: c.id!));
+                            }
+                          },
                         );
                       },
                     ),

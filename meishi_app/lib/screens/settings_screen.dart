@@ -112,9 +112,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final picked = await FilePicker.pickFiles(type: FileType.any);
     if (picked.isEmpty) return;
     List<BizCard> cards;
+    List<List<String>> csvGroups = [];
     try {
       final text = await decodeCsvBytes(await picked.first.readAsBytes());
-      cards = cardsFromRows(parseCsv(text)).cards;
+      final res = cardsFromRows(parseCsv(text));
+      cards = res.cards;
+      csvGroups = res.groups;
     } catch (e) {
       _toast('ファイルを読めませんでした（CSVファイルを選んでください）');
       return;
@@ -182,7 +185,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         continue;
       }
       if (added >= room) break;
-      await repo.insert(cards[i]);
+      final newId = await repo.insert(cards[i]);
+      // CSVの「グループ」列があれば、そのグループ（なければ作る）に入れる
+      if (i < csvGroups.length) {
+        for (final name in csvGroups[i]) {
+          await repo.addCardsToGroup([newId], await repo.groupIdByName(name));
+        }
+      }
       added++;
     }
     _toast('$added件を取り込みました${skipped > 0 ? '（重複$skipped件は取り込まず）' : ''}');
@@ -200,6 +209,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     final cards = await repo.all();
+    final groupNames = await repo.groupNamesByCard();
     final head = [
       '氏名',
       'よみがな',
@@ -215,6 +225,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'メモ',
       '登録日時',
       '会社名よみがな',
+      'グループ',
     ];
     final buf = StringBuffer('﻿${head.map(_csvCell).join(',')}\r\n');
     for (final c in cards) {
@@ -234,6 +245,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           c.memo,
           c.createdAt.toIso8601String(),
           c.companyKana,
+          (groupNames[c.id] ?? const <String>[]).join('／'),
         ].map(_csvCell).join(','),
       );
       buf.write('\r\n');

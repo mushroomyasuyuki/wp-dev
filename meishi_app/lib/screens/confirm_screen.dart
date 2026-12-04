@@ -3,14 +3,17 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../main.dart';
+import '../db.dart';
 import '../duplicates.dart';
+import '../group_ui.dart';
 import '../kana.dart';
 import '../models.dart';
 
 /// 読み取り結果の確認・修正。新規登録と編集の両方で使う。
 class ConfirmScreen extends StatefulWidget {
-  const ConfirmScreen({super.key, required this.card});
+  const ConfirmScreen({super.key, required this.card, this.initialGroupId});
   final BizCard card;
+  final int? initialGroupId; // 一覧で選んでいたグループ
   @override
   State<ConfirmScreen> createState() => _ConfirmScreenState();
 }
@@ -18,6 +21,8 @@ class ConfirmScreen extends StatefulWidget {
 class _ConfirmScreenState extends State<ConfirmScreen> {
   late final Map<String, TextEditingController> _c;
   bool get _isNew => widget.card.id == null;
+  Set<int> _groupIds = {}; // この名刺が入るグループ
+  List<CardGroup> _allGroups = [];
 
   static const _fields = <(String, String, TextInputType, int)>[
     ('name', '氏名', TextInputType.name, 1),
@@ -57,6 +62,7 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
   @override
   void initState() {
     super.initState();
+    _loadGroups();
     _c = {
       for (final f in _fields) f.$1: TextEditingController(text: _get(f.$1)),
     };
@@ -68,6 +74,34 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
       c.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _loadGroups() async {
+    final all = await repo.groups();
+    final mine = widget.card.id == null
+        ? <int>{}
+        : await repo.groupIdsOf(widget.card.id!);
+    // 新しい名刺は、一覧で選んでいたグループに、最初から入れておく
+    if (widget.card.id == null && widget.initialGroupId != null)
+      mine.add(widget.initialGroupId!);
+    if (mounted) {
+      setState(() {
+        _allGroups = all;
+        _groupIds = mine;
+      });
+    }
+  }
+
+  Future<void> _editGroups() async {
+    final r = await pickGroups(context, _groupIds);
+    if (r == null) return;
+    final all = await repo.groups();
+    if (mounted) {
+      setState(() {
+        _groupIds = r;
+        _allGroups = all;
+      });
+    }
   }
 
   Future<void> _save() async {
@@ -113,9 +147,11 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
         );
         if (go != true) return;
       }
-      await repo.insert(c);
+      final id = await repo.insert(c);
+      await repo.setGroups(id, _groupIds);
     } else {
       await repo.update(c);
+      await repo.setGroups(c.id!, _groupIds);
     }
     if (mounted) Navigator.pop(context, true);
   }
@@ -150,6 +186,30 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
               ),
             ),
           const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: InkWell(
+              onTap: _editGroups,
+              child: InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'グループ',
+                  border: OutlineInputBorder(),
+                  suffixIcon: Icon(Icons.arrow_drop_down),
+                ),
+                child: Text(
+                  _groupIds.isEmpty
+                      ? 'なし（タップして選ぶ）'
+                      : _allGroups
+                            .where((g) => _groupIds.contains(g.id))
+                            .map((g) => g.name)
+                            .join('、'),
+                  style: TextStyle(
+                    color: _groupIds.isEmpty ? Colors.grey : null,
+                  ),
+                ),
+              ),
+            ),
+          ),
           for (final f in _fields)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
