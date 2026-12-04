@@ -5,7 +5,7 @@
 | `common.md` | **全アプリ共通**：運営者・連絡先、開示依頼、第三者提供の考え方、変更 |
 | `apps/shift.md` | シフトまるっと（`com.mush_office.shift`） |
 | `apps/_template.md` | **新しいアプリ用のひな形**（コピーして `apps/<名前>.md` にする。末尾に確認リスト） |
-| `build.py` | 公開用の HTML を作る。`python3 build.py shift`（【　】が残っていると、作らない。確認用は `--draft`） |
+| `build.py` | 公開用の HTML を作る。`python3 build.py shift`（【　】が残っていると、作らない。確認用は `--draft`）。**WordPress などに貼る本文だけの版は `--fragment`** |
 
 ## 新しいアプリを作ったとき
 1. `apps/_template.md` を、`apps/<名前>.md` にコピーして、書く

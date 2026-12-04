@@ -2,6 +2,7 @@
 """プライバシーポリシーの HTML を作る。
   python3 build.py shift            # apps/shift.md + common.md → dist/privacy-shift.html
   python3 build.py shift --draft    # 【　】が残っていても作る（確認用。公開しない）
+  python3 build.py shift --fragment # 本文だけ（WordPress の「カスタム HTML」ブロックなどに貼る用）
 【　】（未記入の印）が残っていると、公開用の HTML は、作らない。
 """
 import html, re, sys
@@ -10,6 +11,7 @@ from pathlib import Path
 here = Path(__file__).parent
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 draft = '--draft' in sys.argv
+fragment = '--fragment' in sys.argv
 if len(args) != 1 or args[0].startswith('_'):
     sys.exit(__doc__)
 app = args[0]
@@ -89,8 +91,17 @@ ul{{padding-left:1.4em}}.draft{{background:#fff2d6;color:#6b4500;padding:8px 12p
 {to_html(full)}
 </main></body></html>
 '''
+if fragment:
+    css = """<style>
+.pp{line-height:1.8}.pp h2{font-size:1.2em;margin:1.8em 0 .5em;border-bottom:2px solid #0e5e6f;padding-bottom:.2em}
+.pp .tw{overflow-x:auto}.pp table{border-collapse:collapse;width:100%;font-size:.9em}
+.pp th,.pp td{border:1px solid #d9dee5;padding:6px 8px;text-align:left;vertical-align:top}.pp th{background:#f4f6f8;color:#1b2430}
+.pp td{color:inherit}.pp ul{padding-left:1.4em}
+</style>"""
+    page = css + '\n<div class="pp">\n' + ('<p><strong>【下書きです。公開しないでください】</strong></p>\n' if placeholders else '') + to_html(full) + '\n</div>\n'
 out = here / 'dist'
 out.mkdir(exist_ok=True)
-dest = out / (f'privacy-{app}.html' if not placeholders else f'privacy-{app}.DRAFT.html')
+suffix = '-body' if fragment else ''
+dest = out / (f'privacy-{app}{suffix}.html' if not placeholders else f'privacy-{app}{suffix}.DRAFT.html')
 dest.write_text(page, encoding='utf-8')
 print(f'作りました：{dest}（未記入の印：{len(set(placeholders))} 種類）')
