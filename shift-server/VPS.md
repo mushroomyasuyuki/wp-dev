@@ -14,7 +14,14 @@ sudo apt -y install nginx php-fpm php-mysql php-mbstring mariadb-server certbot 
 ```bash
 sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable
 ```
-- **SSH**：パスワードでのログインをやめ、鍵だけにします（`/etc/ssh/sshd_config` の `PasswordAuthentication no`、`PermitRootLogin no`）。
+- **SSH**：パスワードでのログインをやめ、鍵だけにします。**手順**（入れなくならないよう、必ずこの順番で）：
+  1. 手元のパソコンで、`ssh-keygen -t ed25519`（パスフレーズを付ける）
+  2. `ssh-copy-id -i ~/.ssh/id_ed25519.pub ubuntu@（ドメイン）`
+  3. 鍵だけで入れることを確認：`ssh -o PasswordAuthentication=no -o PreferredAuthentications=publickey ubuntu@（ドメイン） 'echo ok'`
+  4. **今のログインを開いたまま**、`/etc/ssh/sshd_config.d/00-keyonly.conf` に `PasswordAuthentication no`、`KbdInteractiveAuthentication no`、`PermitRootLogin no` を書く（本体の設定ではなく、このディレクトリに置く。先に読んだ値が優先されるため、ファイル名は `00-` で始める）
+  5. `sudo sshd -t && sudo sshd -T | grep -i passwordauth` で `no` を確認 → `sudo systemctl reload ssh`
+  6. **別のタブ**で、パスワードでは拒否され、鍵では入れることを確認
+  - 鍵を失った時は、さくらの VPS コントロールパネルの「コンソール」から入る（`ubuntu` のパスワードが必要）。
 - **umask に注意**：作業中に `umask 077` を使った場合は、ファイルを置く前に `umask 022` に戻します（戻さないと、`/var/www/shift` が root 専用になり、nginx や PHP から読めません）。
 - **自動更新**：`unattended-upgrades` を有効にします（セキュリティ更新が自動で入ります）。
 
