@@ -1,4 +1,4 @@
-package jp.shiftapp.shift_app
+package com.mush_office.shift
 
 import io.flutter.embedding.android.FlutterActivity
 
