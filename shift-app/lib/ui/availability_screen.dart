@@ -214,6 +214,8 @@ class _ServerPanelState extends State<_ServerPanel> {
             ],
             const SizedBox(height: 8),
             const SectionLabel('専用リンクを送る'),
+            const Notice('リンクは、本人にだけ届くアプリ（メッセージ、メール、LINE など）で送ってください。送る先を選ぶ画面で、宛先を確かめてから送ります。検索やブラウザのアプリは、選ばないでください。', kind: NoticeKind.warn),
+            const SizedBox(height: 6),
             if (links.isEmpty)
               const Text('リンクがまだありません。スタッフを登録してください。', style: TextStyle(fontSize: 12, color: C.muted))
             else
