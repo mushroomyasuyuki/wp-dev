@@ -132,126 +132,134 @@ class _CameraScreenState extends State<CameraScreen>
   @override
   Widget build(BuildContext context) {
     final c = _ctrl;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: _error != null
-          ? _errorView()
-          : c == null
-          ? const Center(child: CircularProgressIndicator())
-          : LayoutBuilder(
-              builder: (context, box) {
-                final size = Size(box.maxWidth, box.maxHeight);
-                _screenSize = size;
-                final ps = c.value.previewSize!; // 横向きの値なので、縦長に入れ替える
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    GestureDetector(
-                      onTapDown: (d) => _focus(d, size),
-                      child: ClipRect(
-                        child: FittedBox(
-                          fit: BoxFit.cover,
-                          child: SizedBox(
-                            width: ps.height,
-                            height: ps.width,
-                            child: CameraPreview(c),
+    // 戻るボタン・戻るジェスチャーも、「キャンセル」として false を返す
+    // （何も返さないと、一覧側が「カメラが使えない」と受け取って、標準のカメラを開いてしまう）
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.pop(context, false);
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: _error != null
+            ? _errorView()
+            : c == null
+            ? const Center(child: CircularProgressIndicator())
+            : LayoutBuilder(
+                builder: (context, box) {
+                  final size = Size(box.maxWidth, box.maxHeight);
+                  _screenSize = size;
+                  final ps = c.value.previewSize!; // 横向きの値なので、縦長に入れ替える
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      GestureDetector(
+                        onTapDown: (d) => _focus(d, size),
+                        child: ClipRect(
+                          child: FittedBox(
+                            fit: BoxFit.cover,
+                            child: SizedBox(
+                              width: ps.height,
+                              height: ps.width,
+                              child: CameraPreview(c),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    IgnorePointer(
-                      child: CustomPaint(
-                        painter: _GuidePainter(_guideRect(size)),
-                      ),
-                    ),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: _guideRect(size).top - 44,
-                      child: const IgnorePointer(
-                        child: Text(
-                          '名刺を枠に合わせて撮影',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.white, fontSize: 16),
+                      IgnorePointer(
+                        child: CustomPaint(
+                          painter: _GuidePainter(_guideRect(size)),
                         ),
                       ),
-                    ),
-                    SafeArea(
-                      child: Align(
-                        alignment: Alignment.topCenter,
-                        child: Row(
-                          children: [
-                            _topButton(
-                              Icons.close,
-                              '閉じる',
-                              () => Navigator.pop(context),
-                            ),
-                            const Spacer(),
-                            _topButton(
-                              _vertical
-                                  ? Icons.crop_landscape
-                                  : Icons.crop_portrait,
-                              _vertical ? '横向き名刺' : '縦向き名刺',
-                              () => setState(() => _vertical = !_vertical),
-                            ),
-                            _topButton(
-                              _torch ? Icons.flash_on : Icons.flash_off,
-                              _torch ? 'ライト入' : 'ライト切',
-                              _toggleTorch,
-                              color: _torch ? Colors.amber : Colors.white,
-                            ),
-                          ],
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: _guideRect(size).top - 44,
+                        child: const IgnorePointer(
+                          child: Text(
+                            '名刺を枠に合わせて撮影',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white, fontSize: 16),
+                          ),
                         ),
                       ),
-                    ),
-                    SafeArea(
-                      child: Align(
-                        alignment: Alignment.bottomCenter,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 28),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
+                      SafeArea(
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: Row(
                             children: [
-                              GestureDetector(
-                                onTap: _shoot,
-                                child: Container(
-                                  width: 76,
-                                  height: 76,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white,
-                                      width: 4,
-                                    ),
-                                  ),
-                                  padding: const EdgeInsets.all(6),
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: _shooting
-                                          ? Colors.grey
-                                          : Colors.white,
-                                    ),
-                                  ),
-                                ),
+                              _topButton(
+                                Icons.close,
+                                '閉じる',
+                                () => Navigator.pop(context, false), // キャンセル
                               ),
-                              const SizedBox(height: 4),
-                              const Text(
-                                '撮影',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                ),
+                              const Spacer(),
+                              _topButton(
+                                _vertical
+                                    ? Icons.crop_landscape
+                                    : Icons.crop_portrait,
+                                _vertical ? '横向き名刺' : '縦向き名刺',
+                                () => setState(() => _vertical = !_vertical),
+                              ),
+                              _topButton(
+                                _torch ? Icons.flash_on : Icons.flash_off,
+                                _torch ? 'ライト入' : 'ライト切',
+                                _toggleTorch,
+                                color: _torch ? Colors.amber : Colors.white,
                               ),
                             ],
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                );
-              },
-            ),
+                      SafeArea(
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 28),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                GestureDetector(
+                                  onTap: _shoot,
+                                  child: Container(
+                                    width: 76,
+                                    height: 76,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Colors.white,
+                                        width: 4,
+                                      ),
+                                    ),
+                                    padding: const EdgeInsets.all(6),
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: _shooting
+                                            ? Colors.grey
+                                            : Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  '撮影',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+      ),
     );
   }
 

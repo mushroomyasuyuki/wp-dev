@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../camera_result.dart';
 import '../db.dart';
 import '../main.dart';
 import '../group_ui.dart';
@@ -411,11 +412,16 @@ class _ListScreenState extends State<ListScreen> {
         context,
         MaterialPageRoute(builder: (_) => const CameraScreen()),
       );
-      if (r is XFile) {
-        picked = r;
-      } else if (r == false || !mounted) {
-        return;
+      switch (cameraNext(r)) {
+        case CameraNext.process:
+          picked = r as XFile; // 撮影した
+        case CameraNext.cancel:
+          return; // ×・戻るで、撮影せずに閉じた → 何もしない
+        case CameraNext.useSystemCamera:
+          break; // アプリ内のカメラが使えないときだけ、標準のカメラへ
       }
+      if (!mounted) return;
+      // r が null のときだけ「アプリ内のカメラが使えない」ので、標準のカメラに切り替える
     }
     if (picked != null) {
       await _process(picked);
