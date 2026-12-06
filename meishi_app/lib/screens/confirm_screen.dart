@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../main.dart';
+import '../auto_kana.dart';
 import '../db.dart';
 import '../duplicates.dart';
 import '../group_ui.dart';
@@ -66,6 +67,39 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
     _c = {
       for (final f in _fields) f.$1: TextEditingController(text: _get(f.$1)),
     };
+    // 撮影・読み取り直後の新しい名刺は、空のよみがな欄を、自動で埋める（手で入れた値は上書きしない）
+    if (_isNew) _autoKana(onlyEmpty: true);
+  }
+
+  bool _kanaBusy = false;
+
+  /// 氏名・会社名から、よみがなを作って入れる。
+  /// onlyEmpty=true: 空の欄だけ埋める（自動）。false: 押したとき、入っている読みも置き換える。
+  Future<void> _autoKana({required bool onlyEmpty}) async {
+    if (_kanaBusy) return;
+    setState(() => _kanaBusy = true);
+    try {
+      final name = _c['name']!.text.trim();
+      final company = _c['company']!.text.trim();
+      final needName = !onlyEmpty || _c['nameKana']!.text.trim().isEmpty;
+      final needCompany = !onlyEmpty || _c['companyKana']!.text.trim().isEmpty;
+      final nk = needName ? await readingOfName(name) : null;
+      final ck = needCompany ? await readingOfCompany(company) : null;
+      if (!mounted) return;
+      // 読みを作っている間に、手で入力されていたら、その値を優先する
+      if (nk != null &&
+          nk.isNotEmpty &&
+          (!onlyEmpty || _c['nameKana']!.text.trim().isEmpty)) {
+        _c['nameKana']!.text = nk;
+      }
+      if (ck != null &&
+          ck.isNotEmpty &&
+          (!onlyEmpty || _c['companyKana']!.text.trim().isEmpty)) {
+        _c['companyKana']!.text = ck;
+      }
+    } finally {
+      if (mounted) setState(() => _kanaBusy = false);
+    }
   }
 
   @override
@@ -210,7 +244,27 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
               ),
             ),
           ),
-          for (final f in _fields)
+          for (final f in _fields) ...[
+            if (f.$1 == 'nameKana')
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: _kanaBusy
+                        ? null
+                        : () => _autoKana(onlyEmpty: false),
+                    icon: _kanaBusy
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.auto_fix_high),
+                    label: const Text('氏名・会社名から、よみがなを自動で入力'),
+                  ),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: TextField(
@@ -224,6 +278,7 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
                 ),
               ),
             ),
+          ],
           if (c.rawText.isNotEmpty)
             ExpansionTile(
               title: const Text('読み取った全文'),

@@ -348,6 +348,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               style: TextStyle(color: Colors.grey),
             ),
           ),
+          ListTile(
+            leading: const Icon(Icons.description_outlined),
+            title: const Text('ライセンス（使っている部品の著作権表示）'),
+            onTap: () => showLicensePage(
+              context: context,
+              applicationName: '名刺まるっと',
+              applicationVersion: _version,
+            ),
+          ),
           ListTile(title: const Text('バージョン'), subtitle: Text(_version)),
         ],
       ),

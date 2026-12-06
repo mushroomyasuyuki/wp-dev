@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'db.dart';
@@ -10,6 +12,19 @@ final plan = PlanService();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 文字の読み(ふりがな)の辞書(Kuromoji / IPA辞書)の著作権表示を、アプリのライセンス画面に載せる
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(
+      ['Kuromoji / mecab-ipadic（ふりがなの辞書）'],
+      await rootBundle.loadString('assets/licenses/kuromoji-ipadic-NOTICE.txt'),
+    );
+    yield LicenseEntryWithLineBreaks(
+      ['Kuromoji（Apache License 2.0）'],
+      await rootBundle.loadString(
+        'assets/licenses/kuromoji-LICENSE-Apache-2.0.txt',
+      ),
+    );
+  });
   repo = await CardRepo.open();
   runApp(const MeishiApp());
   // 起動後に、未移動の画像の移動と契約状態の確認を行う
