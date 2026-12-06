@@ -52,16 +52,14 @@ void main() {
     expect(text(t, '会社名のよみがな'), 'さんぷる'); // 入っていた値のまま
   });
 
-  testWidgets('保存済みの名刺の編集では、勝手に埋めない。ボタンを押したときだけ入る', (t) async {
+  testWidgets('保存済みの名刺の編集では、勝手に埋めない。ボタンも無い', (t) async {
     await t.pumpWidget(
       host(BizCard(id: 1, name: '山田 太郎', company: '株式会社サンプル商事')),
     );
     await t.pumpAndSettle();
     expect(text(t, 'よみがな'), '');
-    await t.tap(find.textContaining('よみがなを自動で入力'));
-    await t.pumpAndSettle();
-    expect(text(t, 'よみがな'), 'やまだたろう');
-    expect(text(t, '会社名のよみがな'), 'さんぷるしょうじ');
+    expect(find.textContaining('よみがなを自動で入力'), findsNothing);
+    expect(text(t, '会社名のよみがな'), '');
   });
 
   testWidgets('読めなかったときは、空のまま（エラーにならない）', (t) async {

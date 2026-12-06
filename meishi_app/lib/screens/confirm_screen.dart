@@ -245,26 +245,6 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
             ),
           ),
           for (final f in _fields) ...[
-            if (f.$1 == 'nameKana')
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: _kanaBusy
-                        ? null
-                        : () => _autoKana(onlyEmpty: false),
-                    icon: _kanaBusy
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.auto_fix_high),
-                    label: const Text('氏名・会社名から、よみがなを自動で入力'),
-                  ),
-                ),
-              ),
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: TextField(
