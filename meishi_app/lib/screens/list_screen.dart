@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../auto_kana.dart';
 import '../camera_result.dart';
 import '../db.dart';
 import '../main.dart';
@@ -175,7 +176,7 @@ class _ListScreenState extends State<ListScreen> {
         children: [
           item(
             Icons.photo_library_outlined,
-            '写真から読み込む',
+            '写真から読込\n（複数可）',
             () => _capture(ImageSource.gallery),
           ),
           item(
@@ -429,7 +430,21 @@ class _ListScreenState extends State<ListScreen> {
     }
     await _setCapturing(true);
     try {
-      picked = await ImagePicker().pickImage(source: source);
+      if (source == ImageSource.gallery) {
+        // 写真は、複数枚をまとめて選べる
+        final many = await ImagePicker().pickMultiImage();
+        if (many.isEmpty || !mounted) {
+          await _setCapturing(false);
+          return;
+        }
+        if (many.length > 1) {
+          await _importMany(many);
+          return;
+        }
+        picked = many.first;
+      } else {
+        picked = await ImagePicker().pickImage(source: source);
+      }
     } catch (_) {
       await _setCapturing(false);
       rethrow;
@@ -442,6 +457,33 @@ class _ListScreenState extends State<ListScreen> {
   }
 
   Future<void> _process(XFile picked) async {
+    final (card, problem) = await _build(picked);
+    await _setCapturing(false);
+    if (mounted) setState(() => _busy = null);
+    if (!mounted) return;
+    if (problem != null) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('読み取りの結果'),
+          content: SingleChildScrollView(child: SelectableText(problem)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (card != null && mounted) {
+      _go(ConfirmScreen(card: card, initialGroupId: _groupId));
+    }
+  }
+
+  /// 写真1枚を、圧縮して保存し、文字を認識して、名刺の下書き（未保存）を作る。
+  /// 問題があれば、その説明を一緒に返す。
+  Future<(BizCard?, String?)> _build(XFile picked) async {
     setState(() => _busy = '画像を保存中…');
     BizCard? card;
     String? problem;
@@ -503,28 +545,69 @@ class _ListScreenState extends State<ListScreen> {
         ..thumbPath = thumbPath;
     } catch (e) {
       problem = '処理に失敗: $e';
-    } finally {
-      await _setCapturing(false);
-      if (mounted) setState(() => _busy = null);
     }
+    return (card, problem);
+  }
+
+  /// 複数の写真を、確認なしで、続けて取り込む（読み取れなかったものは保存しない）。
+  Future<void> _importMany(List<XFile> files) async {
+    var limit = files.length;
+    if (!plan.isPro) {
+      final room = freeLimit - await repo.count();
+      if (room <= 0) {
+        if (mounted) {
+          _go(PlanScreen(reason: '無料版で登録できるのは$freeLimit枚までです。'));
+        }
+        return;
+      }
+      if (room < limit) limit = room;
+    }
+    var ok = 0;
+    final failed = <String>[];
+    for (var i = 0; i < limit; i++) {
+      if (!mounted) return;
+      final (card, problem) = await _build(files[i]);
+      if (card != null && card.rawText.isNotEmpty) {
+        try {
+          await fillKana(card);
+          final id = await repo.insert(card);
+          if (_groupId != null) await repo.setGroups(id, {_groupId!});
+          ok++;
+        } catch (e) {
+          failed.add('${i + 1}枚目: 保存に失敗');
+        }
+      } else {
+        failed.add('${i + 1}枚目: ${problem ?? '文字が見つかりませんでした'}');
+      }
+      if (mounted) setState(() => _busy = '取り込み中…（${i + 1}/$limit枚）');
+    }
+    await _setCapturing(false);
+    if (mounted) setState(() => _busy = null);
+    await _reload();
     if (!mounted) return;
-    if (problem != null) {
-      await showDialog<void>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: const Text('読み取りの結果'),
-          content: SingleChildScrollView(child: SelectableText(problem!)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('OK'),
-            ),
-          ],
+    final skipped = files.length - limit;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('取り込みが終わりました'),
+        content: SingleChildScrollView(
+          child: Text(
+            [
+              '$ok枚を取り込みました。内容は、一覧から開いて確認・修正できます。',
+              if (failed.isNotEmpty) '\n読み取れなかった写真：\n${failed.join('\n')}',
+              if (skipped > 0)
+                '\n無料版の上限（$freeLimit枚）のため、残り$skipped枚は取り込んでいません。',
+            ].join('\n'),
+          ),
         ),
-      );
-    }
-    if (card != null && mounted)
-      _go(ConfirmScreen(card: card, initialGroupId: _groupId));
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
