@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meishi_app/contacts.dart';
+import 'package:meishi_app/auto_kana.dart';
 import 'package:meishi_app/models.dart';
 
 void main() {
@@ -29,6 +30,18 @@ void main() {
       BizCard(name: '山田 太郎', nameKana: 'やまだ たろう'),
       forIntent: true,
     );
-    expect(i.name?.phoneticFirst, 'やまだ たろう');
+    expect(i.name?.phoneticLast, 'やまだ');
+    expect(i.name?.phoneticFirst, 'たろう');
+  });
+
+  test('空白のないよみがな(古い版)は、姓と名に区切り直す', () async {
+    kanaConverter = (t) async => {'髙': '', '高橋': 'たかはし', '祐輔': 'ゆうすけ'}[t] ?? '';
+    final c = BizCard(name: '髙橋 祐輔', nameKana: 'たかはしゆうすけ');
+    expect(await prepareKana(c), isTrue);
+    expect(c.nameKana, 'たかはし ゆうすけ');
+    // 手で直した値は崩さない
+    final d = BizCard(name: '髙橋 祐輔', nameKana: 'たかばし ゆうすけ');
+    await prepareKana(d);
+    expect(d.nameKana, 'たかばし ゆうすけ');
   });
 }

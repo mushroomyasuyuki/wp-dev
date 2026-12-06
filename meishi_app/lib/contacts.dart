@@ -1,6 +1,7 @@
 import 'package:flutter_contacts/flutter_contacts.dart';
 
 import 'auto_kana.dart';
+import 'kana.dart';
 import 'main.dart';
 import 'models.dart';
 
@@ -31,6 +32,25 @@ import 'models.dart';
   return (family: n.substring(0, k), given: n.substring(k));
 }
 
+/// 氏名のよみがなを「姓 名」と空白で区切った形にそろえる（電話帳の姓・名に分けて渡すため）。
+/// 空なら作る。空白がない（古い版で入ったもの等）ときは、姓と名を別々に読んで、
+/// つなげた結果が今の値と同じ場合だけ、区切りを入れる（手で直した値は崩さない）。
+/// 変更したら true。
+Future<bool> prepareKana(BizCard c) async {
+  var changed = await fillKana(c);
+  final k = c.nameKana.trim();
+  if (k.isEmpty || RegExp(r'[\s　]').hasMatch(k)) return changed;
+  final nm = splitName(c.name);
+  if (nm.given.isEmpty) return changed;
+  final fam = await readingOfName(nm.family);
+  final giv = await readingOfName(nm.given);
+  if (fam.isNotEmpty && giv.isNotEmpty && '$fam$giv' == toHiragana(k)) {
+    c.nameKana = '$fam $giv';
+    changed = true;
+  }
+  return changed;
+}
+
 /// 名刺の内容を、電話帳の連絡先に変換する。
 /// forIntent: 端末の連絡先アプリの登録画面を開く方式。名前を「姓 名」の1つの文字列で渡す
 /// （画面側が姓と名に分ける）。まとめて登録する方式は、姓と名を別々に渡す。
@@ -44,7 +64,9 @@ Contact bizToContact(BizCard c, {bool forIntent = false}) {
     name: forIntent
         ? Name(
             first: [nm.family, nm.given].where((e) => e.isNotEmpty).join(' '),
-            phoneticFirst: c.nameKana.trim().isEmpty ? null : c.nameKana.trim(),
+            // 連絡先アプリが「姓 名」の順に受け取って、姓・名に分ける
+            phoneticLast: kLast.isEmpty ? null : kLast,
+            phoneticFirst: kFirst.isEmpty ? null : kFirst,
           )
         : Name(
             last: nm.family,
@@ -100,7 +122,7 @@ Future<int> registerCardsToContacts(
       i + 25 > cards.length ? cards.length : i + 25,
     );
     for (final c in chunk) {
-      if (await fillKana(c)) await repo.update(c);
+      if (await prepareKana(c)) await repo.update(c);
     }
     await FlutterContacts.createAll([for (final c in chunk) bizToContact(c)]);
     for (final c in chunk) {
