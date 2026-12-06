@@ -24,9 +24,9 @@ void main() {
 
   group('氏名', () {
     test('姓と名を、つなげて読む', () async {
-      expect(await readingOfName('山田 太郎', convert: fake), 'やまだたろう');
-      expect(await readingOfName('山田　太郎', convert: fake), 'やまだたろう'); // 全角空白
-      expect(await readingOfName('若崎 義和', convert: fake), 'わかざきよしかず');
+      expect(await readingOfName('山田 太郎', convert: fake), 'やまだ たろう');
+      expect(await readingOfName('山田　太郎', convert: fake), 'やまだ たろう'); // 全角空白
+      expect(await readingOfName('若崎 義和', convert: fake), 'わかざき よしかず');
     });
     test('空白がなくても、渡された文字をそのまま読む', () async {
       expect(await readingOfName('山田', convert: fake), 'やまだ');
@@ -68,5 +68,15 @@ void main() {
     Future<String> broken(String t) async => '';
     expect(await readingOfName('山田 太郎', convert: broken), '');
     expect(await readingOfCompany('株式会社サンプル商事', convert: broken), '');
+  });
+
+  test('異体字（髙橋）は、読める字に直してから変換する', () async {
+    expect(
+      await readingOfName(
+        '髙橋 祐輔',
+        convert: (s) async => s == '高橋' ? 'たかはし' : (s == '祐輔' ? 'ゆうすけ' : ''),
+      ),
+      'たかはし ゆうすけ',
+    );
   });
 }

@@ -32,7 +32,7 @@ void main() {
   testWidgets('新しい名刺は、開いた直後に、空のよみがなが自動で入る', (t) async {
     await t.pumpWidget(host(BizCard(name: '山田 太郎', company: '株式会社サンプル商事')));
     await t.pumpAndSettle();
-    expect(text(t, 'よみがな'), 'やまだたろう');
+    expect(text(t, 'よみがな'), 'やまだ たろう');
     expect(text(t, '会社名のよみがな'), 'さんぷるしょうじ');
   });
 

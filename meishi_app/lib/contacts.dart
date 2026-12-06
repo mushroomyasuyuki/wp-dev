@@ -1,5 +1,6 @@
 import 'package:flutter_contacts/flutter_contacts.dart';
 
+import 'auto_kana.dart';
 import 'main.dart';
 import 'models.dart';
 
@@ -35,16 +36,27 @@ import 'models.dart';
 /// （画面側が姓と名に分ける）。まとめて登録する方式は、姓と名を別々に渡す。
 Contact bizToContact(BizCard c, {bool forIntent = false}) {
   final nm = splitName(c.name);
+  // よみがな：空白があれば「姓 名」に分ける。なければ全体を姓のよみにする
+  final kp = c.nameKana.trim().split(RegExp(r'[\s　]+'));
+  final kLast = kp.first;
+  final kFirst = kp.length > 1 ? kp.sublist(1).join('') : '';
   return Contact(
     name: forIntent
         ? Name(
             first: [nm.family, nm.given].where((e) => e.isNotEmpty).join(' '),
+            phoneticFirst: c.nameKana.trim().isEmpty ? null : c.nameKana.trim(),
           )
-        : Name(last: nm.family, first: nm.given.isEmpty ? null : nm.given),
+        : Name(
+            last: nm.family,
+            first: nm.given.isEmpty ? null : nm.given,
+            phoneticLast: kLast.isEmpty ? null : kLast,
+            phoneticFirst: kFirst.isEmpty ? null : kFirst,
+          ),
     organizations: [
       if (c.company.isNotEmpty || c.title.isNotEmpty || c.department.isNotEmpty)
         Organization(
           name: c.company,
+          phoneticName: c.companyKana.isEmpty ? null : c.companyKana,
           jobTitle: c.title,
           departmentName: c.department,
         ),
@@ -87,6 +99,9 @@ Future<int> registerCardsToContacts(
       i,
       i + 25 > cards.length ? cards.length : i + 25,
     );
+    for (final c in chunk) {
+      if (await fillKana(c)) await repo.update(c);
+    }
     await FlutterContacts.createAll([for (final c in chunk) bizToContact(c)]);
     for (final c in chunk) {
       c.contactRegistered = true;

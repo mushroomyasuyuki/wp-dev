@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:jp_transliterate/jp_transliterate.dart';
 
 import 'kana.dart';
+import 'models.dart';
 
 /// 漢字をひらがなに変換する関数。テストでは、端末の辞書の代わりの偽物に差し替える。
 typedef ToHiragana = Future<String> Function(String text);
@@ -25,6 +26,34 @@ final _corpWords = RegExp(
   r'株式会社|有限会社|合同会社|合資会社|合名会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|社会福祉法人|医療法人社団|医療法人財団|医療法人|学校法人|特定非営利活動法人|NPO法人|\(株\)|（株）|㈱|㈲',
 );
 
+/// 辞書にない異体字を、読める字に直す（「髙橋」→「高橋」など。読みだけに使い、氏名は変えない）。
+const _variants = {
+  '髙': '高',
+  '﨑': '崎',
+  '德': '徳',
+  '邉': '辺',
+  '邊': '辺',
+  '濱': '浜',
+  '齋': '斎',
+  '齊': '斉',
+  '澤': '沢',
+  '國': '国',
+  '櫻': '桜',
+  '嶋': '島',
+  '渕': '淵',
+  '冨': '富',
+  '桒': '桑',
+  '條': '条',
+  '廣': '広',
+  '龍': '竜',
+  '惠': '恵',
+  '關': '関',
+  '眞': '真',
+  '﨏': '迫',
+};
+String normalizeVariants(String s) =>
+    s.split('').map((ch) => _variants[ch] ?? ch).join();
+
 /// 読みとして使える文字だけにそろえる。
 /// 変換結果に、変換できなかった漢字や、記号・空白が混ざることがあるため。
 String cleanReading(String s) {
@@ -41,12 +70,14 @@ Future<String> readingOfName(String name, {ToHiragana? convert}) async {
   if (src.isEmpty) return '';
   // 姓と名が空白で分かれているときは、別々に読む（辞書が、人名として誤って区切るのを避ける）
   final parts = src.split(' ');
-  final out = StringBuffer();
+  final out = <String>[];
   for (final p in parts) {
     if (p.isEmpty) continue;
-    out.write(cleanReading(await convert(p)));
+    final r = cleanReading(await convert(normalizeVariants(p)));
+    if (r.isNotEmpty) out.add(r);
   }
-  return out.toString();
+  // 姓と名の間は空白で区切る（電話帳の姓・名のよみがなに分けるため）
+  return out.join(' ');
 }
 
 /// 会社名の読み。法人格（株式会社など）は、読みに入れない。
@@ -61,7 +92,28 @@ Future<String> readingOfCompany(String company, {ToHiragana? convert}) async {
   final out = StringBuffer();
   for (final p in src.split(' ')) {
     if (p.isEmpty) continue;
-    out.write(cleanReading(await convert(p)));
+    out.write(cleanReading(await convert(normalizeVariants(p))));
   }
   return out.toString();
+}
+
+/// 名刺のよみがなが空なら、氏名・会社名から作って入れる。変更したら true。
+/// 手で入れた値は変えない。
+Future<bool> fillKana(BizCard c) async {
+  var changed = false;
+  if (c.nameKana.trim().isEmpty && c.name.trim().isNotEmpty) {
+    final r = await readingOfName(c.name);
+    if (r.isNotEmpty) {
+      c.nameKana = r;
+      changed = true;
+    }
+  }
+  if (c.companyKana.trim().isEmpty && c.company.trim().isNotEmpty) {
+    final r = await readingOfCompany(c.company);
+    if (r.isNotEmpty) {
+      c.companyKana = r;
+      changed = true;
+    }
+  }
+  return changed;
 }

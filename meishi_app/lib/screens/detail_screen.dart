@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../auto_kana.dart';
 import '../contacts.dart';
 import '../delete_dialog.dart';
 import '../group_ui.dart';
@@ -32,6 +33,8 @@ class _DetailScreenState extends State<DetailScreen> {
 
   Future<void> _load() async {
     final c = await repo.get(widget.id);
+    // よみがなが空の名刺は、開いたときに作って保存する（手で入れた値は変えない）
+    if (c != null && await fillKana(c)) await repo.update(c);
     final ids = await repo.groupIdsOf(widget.id);
     final all = await repo.groups();
     if (mounted) {
@@ -148,7 +151,9 @@ class _DetailScreenState extends State<DetailScreen> {
                 ),
               ),
             ),
+          row(Icons.badge_outlined, 'よみがな', c.nameKana),
           row(Icons.business, '会社名', c.company),
+          row(Icons.abc, '会社名のよみがな', c.companyKana),
           row(Icons.groups_outlined, '部署', c.department),
           row(Icons.work_outline, '役職', c.title),
           row(Icons.phone, '電話', c.phone, url: 'tel:${c.phone}'),
