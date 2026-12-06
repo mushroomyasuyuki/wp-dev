@@ -551,6 +551,29 @@ class _ListScreenState extends State<ListScreen> {
 
   /// 複数の写真を、確認なしで、続けて取り込む（読み取れなかったものは保存しない）。
   Future<void> _importMany(List<XFile> files) async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text('${files.length}枚をまとめて登録します'),
+        content: const Text(
+          'まとめて登録すると、誤認識した場合もそのまま一括登録されるのでご注意下さい。\n\n取り込み後に、一覧から開いて内容を確認・修正してください。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('やめる'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('登録する'),
+          ),
+        ],
+      ),
+    );
+    if (go != true) {
+      await _setCapturing(false);
+      return;
+    }
     var limit = files.length;
     if (!plan.isPro) {
       final room = freeLimit - await repo.count();
