@@ -112,7 +112,7 @@ class _ServerPanelState extends State<_ServerPanel> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _run(() async {
             await sync.syncStaff();
             await sync.syncPeriod(widget.period);
-          }, quiet: true));
+          }));
     }
   }
 
@@ -217,7 +217,7 @@ class _ServerPanelState extends State<_ServerPanel> {
             const Notice('リンクは、本人にだけ届くアプリ（メッセージ、メール、LINE など）で送ってください。送る先を選ぶ画面で、宛先を確かめてから送ります。検索やブラウザのアプリは、選ばないでください。', kind: NoticeKind.warn),
             const SizedBox(height: 6),
             if (links.isEmpty)
-              const Text('リンクがまだありません。スタッフを登録してください。', style: TextStyle(fontSize: 12, color: C.muted))
+              Text(busy ? 'リンクを準備しています…' : 'リンクがまだありません。スタッフを登録してください。', style: const TextStyle(fontSize: 12, color: C.muted))
             else
               for (final s in links)
                 ListTile(

@@ -180,6 +180,31 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
       expect(st.data.staffTokens, isEmpty);
     });
 
+    test('端末を入れ替えても（同じスタッフがサーバーにすでにいても）、リンクが自動で出る', () async {
+      final a = await newApp();
+      final syncA = syncOf(a);
+      await syncA.connect(server.baseUrl, key);
+      await syncA.syncStaff();
+      expect(a.data.staffTokens.length, 3);
+      final oldLink = syncA.linkFor(a.data.staff[0].id)!;
+
+      // 別の端末（まっさらなアプリ）。スタッフの内部ID（s1, s2…）が、サーバーと同じになる。
+      final b = await newApp();
+      final syncB = syncOf(b);
+      await syncB.connect(server.baseUrl, key);
+      expect(b.data.staffTokens, isEmpty);
+      await syncB.syncStaff();
+      expect(b.data.staffTokens.length, 3, reason: 'サーバーにすでにいる人にも、リンクが作られる');
+      final newLink = syncB.linkFor(b.data.staff[0].id)!;
+      expect(newLink.toString(), startsWith('${server.baseUrl}/s/'));
+      expect(newLink, isNot(oldLink), reason: '作り直したので、前のリンクとは別');
+      // 前のリンクは、使えなくなり、新しいリンクのページが開ける
+      final oldTok = a.data.staffTokens[a.data.staff[0].id]!;
+      final newTok = b.data.staffTokens[b.data.staff[0].id]!;
+      expect(await server.getPage(newTok), contains('さんのページ'));
+      expect(await server.getPage(oldTok), isNot(contains('さんのページ')));
+    });
+
     test('送らないもの：時給・PIN・打刻・連絡先は、サーバーに存在しない', () async {
       final st = await newApp();
       final sync = syncOf(st);

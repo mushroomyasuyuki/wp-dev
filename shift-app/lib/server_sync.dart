@@ -98,6 +98,16 @@ class ServerSync {
     if (tokens.isNotEmpty) {
       await state.update((d) => d.staffTokens.addAll(tokens));
     }
+    // サーバーには、すでにいるのに、この端末にリンクの記録がない人（端末を入れ替えた、アプリを入れ直した、など）。
+    // そのままだと、リンクが出ないので、新しいリンクを作り直す。（前のリンクは、使えなくなる）
+    final missing = [
+      for (final s in _d.staff)
+        if (s.active && _d.staffTokens[s.id] == null) s.id,
+    ];
+    for (final id in missing) {
+      final t = await c.regenerateToken(id);
+      await state.update((d) => d.staffTokens[id] = t);
+    }
   }
 
   Future<void> removeStaff(String staffId) async {
