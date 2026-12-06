@@ -53,9 +53,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('アプリ内の画像をすべて削除しますか？'),
+        title: const Text('サムネイル画像をすべて削除しますか？'),
         content: const Text(
-          '一覧や詳細に出る、アプリ内の画像を削除します。名刺の文字の情報と、SDカードなどに保存した画像は消えません。',
+          '一覧や詳細に出る、サムネイル画像を削除します。名刺の文字の情報と、SDカードなどに保存した画像は消えません。',
         ),
         actions: [
           TextButton(
@@ -71,7 +71,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (ok != true) return;
     await repo.deleteAllThumbs();
-    _toast('アプリ内の画像を削除しました');
+    _toast('サムネイル画像を削除しました');
     _refresh();
   }
 
@@ -297,7 +297,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Divider(),
           ListTile(
             leading: const Icon(Icons.image_outlined),
-            title: const Text('アプリ内の画像'),
+            title: const Text('サムネイル画像'),
             subtitle: Text(
               '$_thumbCount枚・${(_thumbBytes / 1048576).toStringAsFixed(1)}MB\n削除しても、名刺の文字の情報は残ります',
             ),
