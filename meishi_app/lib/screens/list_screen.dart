@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../auto_kana.dart';
 import '../camera_result.dart';
 import '../db.dart';
+import '../delete_dialog.dart';
 import '../main.dart';
 import '../group_ui.dart';
 import '../kana.dart';
@@ -341,6 +342,22 @@ class _ListScreenState extends State<ListScreen> {
           .showSnackBar(SnackBar(content: Text('$n枚をグループに入れました')));
   }
 
+  /// 選んだ名刺を、まとめて削除する。
+  Future<void> _bulkDelete() async {
+    final n = _picked.length;
+    final r = await confirmDelete(context, title: '選んだ$n枚の名刺を削除しますか？');
+    if (r == null) return;
+    for (final id in _picked.toList()) {
+      await repo.delete(id, removeLocalImage: r.removeImage);
+    }
+    _picked.clear();
+    await _reload();
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$n枚を削除しました')));
+    }
+  }
+
   Future<void> _bulkRemove() async {
     final gid = _groupId;
     if (gid == null) return;
@@ -650,6 +667,11 @@ class _ListScreenState extends State<ListScreen> {
             onPressed: _bulkAdd,
             icon: const Icon(Icons.folder_open_outlined),
             label: const Text('グループに入れる'),
+          ),
+          TextButton.icon(
+            onPressed: _bulkDelete,
+            icon: const Icon(Icons.delete_outline),
+            label: const Text('削除'),
           ),
           if (_groupId != null)
             TextButton(onPressed: _bulkRemove, child: const Text('このグループから外す')),
