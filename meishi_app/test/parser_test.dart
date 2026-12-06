@@ -77,4 +77,47 @@ void main() {
     expect(c.address, startsWith('〒329-0434'));
     expect(c.email, 'wakapat@kuf.biglobe.ne.jp');
   });
+
+  test('キャッチコピーを会社名にしない。会社名の記号がなければ空のまま', () {
+    final c = parseCard(const [
+      OcrLine('未来サービス創造企業', 40, 10),
+      OcrLine('山田 太郎', 80, 100),
+      OcrLine('TEL 03-1234-5678', 20, 200),
+    ]);
+    expect(c.company, '');
+    expect(c.name, '山田 太郎');
+    expect(c.memo, contains('未来サービス創造企業'));
+  });
+
+  test('法人格のある行を、キャッチコピー風の行より優先する', () {
+    final c = parseCard(const [
+      OcrLine('日本名刺協会', 40, 10),
+      OcrLine('株式会社サンプル商事', 40, 50),
+      OcrLine('山田 太郎', 80, 100),
+    ]);
+    expect(c.company, '株式会社サンプル商事');
+  });
+
+  test('役職が2行でも、氏名・会社名に入らない', () {
+    final c = parseCard(const [
+      OcrLine('株式会社サンプル商事', 40, 10),
+      OcrLine('営業部', 30, 40),
+      OcrLine('部長', 28, 60),
+      OcrLine('チーフマネージャー', 30, 80),
+      OcrLine('山田 太郎', 80, 100),
+    ]);
+    expect(c.title, contains('チーフマネージャー'));
+    expect(c.name, '山田 太郎');
+    expect(c.company, '株式会社サンプル商事');
+  });
+
+  test('役職だけの行は氏名にしない', () {
+    final c = parseCard(const [
+      OcrLine('株式会社サンプル商事', 40, 10),
+      OcrLine('チーフマネージャー', 60, 80),
+      OcrLine('山田 太郎', 50, 100),
+    ]);
+    expect(c.name, '山田 太郎');
+    expect(c.title, 'チーフマネージャー');
+  });
 }

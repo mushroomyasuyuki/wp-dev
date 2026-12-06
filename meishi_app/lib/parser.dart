@@ -45,17 +45,27 @@ BizCard parseCard(List<OcrLine> lines) {
     r'株式会社|有限会社|合同会社|合資会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|社会福祉法人|医療法人|学校法人|特定非営利活動法人|NPO法人|\(株\)|（株）|㈱|㈲|事務所|法律事務所|組合|協会|銀行|信用金庫|病院|医院|クリニック|商店|製作所|研究所|大学|Inc\.?|Co\.|Ltd|Corp|LLC|GmbH',
     caseSensitive: false,
   );
+  final reLegal = RegExp(
+    r'株式会社|有限会社|合同会社|合資会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|社会福祉法人|医療法人|学校法人|特定非営利活動法人|NPO法人|\(株\)|㈱|㈲|Inc\.?|Co\.|Ltd|Corp|LLC|GmbH',
+    caseSensitive: false,
+  );
+  var companyStrong = false;
+  final reNameTail = RegExp(
+    r'(商事|商会|工業|産業|建設|電機|電気|製作所|製造|不動産|システムズ|ホールディングス|グループ|カンパニー|コーポレーション|ジャパン|エンタープライズ|テクノロジー(?:ズ)?|ソリューションズ?|デザイン|エンジニアリング|ラボ|スタジオ|ワークス|クリエイション|サービシーズ?|ハウス|フーズ)$',
+  );
   final reDept = RegExp(
     r'(部|課|室|センター|事業部|グループ|チーム)$|Division|Dept',
     caseSensitive: false,
   );
   final reTitle = RegExp(
-    r'弁護士|弁理士|税理士|司法書士|行政書士|社会保険労務士|公認会計士|土地家屋調査士|医師|歯科医師|教授|代表|所長|理事長|院長|取締役|社長|部長|次長|課長|係長|主任|マネージャー|リーダー|所長|店長|CEO|CTO|CFO|Manager|Director|President|Engineer',
+    r'弁護士|弁理士|税理士|司法書士|行政書士|社会保険労務士|公認会計士|土地家屋調査士|医師|歯科医師|教授|代表|所長|理事長|院長|取締役|社長|部長|次長|課長|係長|主任|マネージャー|リーダー|所長|店長|チーフ|ゼネラル|統括|本部長|執行役員|専務|常務|副社長|会長|支店長|支配人|室長|主幹|参事|顧問|相談役|ディレクター|プロデューサー|コンサルタント|スペシャリスト|アシスタント|エキスパート|アナリスト|ヘッド|サブ|CEO|CTO|CFO|Manager|Director|President|Engineer',
     caseSensitive: false,
   );
 
   String norm(String s) => s
-      .replaceAll(RegExp(r'[‐‑‒–—―−ーｰ]'), '-')
+      .replaceAll(RegExp(r'[‐‑‒–—―−]'), '-')
+      // 長音符「ー」は、カタカナの後ろ（マネージャー等）では、そのまま残す
+      .replaceAll(RegExp(r'(?<![ァ-ヶー])[ーｰ]'), '-')
       .replaceAll('（', '(')
       .replaceAll('）', ')')
       .replaceAllMapped(
@@ -159,8 +169,14 @@ BizCard parseCard(List<OcrLine> lines) {
     final tc = t.replaceAll(RegExp(r'[\s　]+'), ''); // 「弁 理 士」のような字間の空白を無視して判定する
     // 7. 会社名
     if (reCompany.hasMatch(tc)) {
-      if (card.company.isEmpty) {
+      final strong = reLegal.hasMatch(tc);
+      if (card.company.isEmpty || (strong && !companyStrong)) {
+        // 「株式会社」などの法人格がある行を、「協会」「研究所」だけの行より優先する
+        if (card.company.isNotEmpty) {
+          rest.add(OcrLine(card.company, l.height, l.top, l.left));
+        }
         card.company = t;
+        companyStrong = strong;
       } else {
         rest.add(OcrLine(t, l.height, l.top, l.left));
       }
@@ -170,8 +186,11 @@ BizCard parseCard(List<OcrLine> lines) {
     if (reTitle.hasMatch(tc) && tc.length <= 20) {
       if (card.title.isEmpty) {
         card.title = tc.length <= 6 ? tc : t;
-        continue;
+      } else if (!card.title.contains(t) &&
+          card.title.length + t.length <= 30) {
+        card.title = '${card.title} $t'; // 役職が2行に分かれているとき（氏名・会社名に回さない）
       }
+      continue;
     }
     // 8. 部署
     if (reDept.hasMatch(tc) && tc.length <= 20) {
@@ -206,7 +225,9 @@ BizCard parseCard(List<OcrLine> lines) {
     final jaOk =
         compact.length >= 2 &&
         compact.length <= 8 &&
-        !RegExp(r'[0-9@:/.,()\-]').hasMatch(compact);
+        !RegExp(r'[0-9@:/.,()\-]').hasMatch(compact) &&
+        !reTitle.hasMatch(compact) &&
+        !reDept.hasMatch(compact);
     // 英字の氏名：「John Smith」「Mary Ann Lee」「Dr. Taro Yamada」のような、頭が大文字の2〜4語
     final words = trimStrayMarks(l.text).split(RegExp(r'\s+'));
     final enOk =
@@ -261,6 +282,10 @@ BizCard parseCard(List<OcrLine> lines) {
       if (c.length >= 3 &&
           RegExp(r'[぀-ヿ一-鿿]').hasMatch(c) &&
           !RegExp(r'[0-9@]').hasMatch(c) &&
+          !reTitle.hasMatch(c) &&
+          !reDept.hasMatch(c) &&
+          // キャッチコピー（「未来サービス創造企業」等）を会社名にしないため、社名らしい語尾のある行だけ
+          reNameTail.hasMatch(c) &&
           (top == null || l.top < top.top))
         top = l;
     }
