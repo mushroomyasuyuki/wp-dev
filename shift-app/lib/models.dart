@@ -359,7 +359,7 @@ class Period {
     return (day == 1 || d.day == 1) ? '${d.month}/${d.day}' : '${d.day}';
   }
 
-  /// サーバー（スタッフのページ）が、いま対応している期間か。月をまたぐ期間は、まだ。
+  /// ふつうの月（締め日が末日）か。月をまたぐ期間のときは、サーバーに、最初の日と最後の日も送る。
   bool get supportsServer => closingDay == 0;
 
   String get label => '$year年$month月';

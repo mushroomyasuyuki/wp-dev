@@ -223,6 +223,42 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
       expect(dump, isNot(contains('records')));
     });
 
+    test('月をまたぐ期間（20日締め）でも、スタッフのページ・提出・取り込みが動く', () async {
+      if (server.isWp) return; // WordPress のプラグインは保守停止中。月をまたぐ期間には対応しない
+      final st = await newApp();
+      st.data.store!.closingDay = 20;
+      final sync = syncOf(st);
+      await sync.connect(server.baseUrl, key);
+      await sync.syncStaff();
+      final p = st.currentPeriod(); // 12/2 の次の期間：12/21〜1/20（1月分）
+      expect((p.year, p.month, p.length), (2027, 1, 31));
+      await sync.syncPeriod(p);
+      final yasu = st.data.staff.first;
+      final page = await server.getPage(st.data.staffTokens[yasu.id]!);
+      expect(page, contains('1月分の希望を入力'));
+      expect(page, contains('>12/21<'));
+      expect(page, contains('>1/1<'));
+      final r = await server.submitAsStaff(st.data.staffTokens[yasu.id]!, p.id, {'1': 1, '11': 2, '30': 3, '31': 1}); // 31日目は水曜（定休日）なので、保存されない
+      expect(r['ok'], isTrue, reason: '$r');
+      expect(await sync.pullAvailability(p), 1);
+      expect(p.availability[yasu.id]!.length, 3);
+    });
+
+    test('自動の連携（register）：複数組織モードでないサーバーは、日本語で断る。接続が消えていたら、お知らせが出る', () async {
+      final st = await newApp();
+      final sync = syncOf(st);
+      await expectLater(sync.autoConnect(serverUrl: server.baseUrl), throwsA(isA<ServerException>()));
+      expect(sync.connected, isFalse);
+      // 期限などでサーバーのお店が消えた（キーが使えない）とき
+      await sync.connect(server.baseUrl, key);
+      await server.reset();
+      await server.setup('べつのお店'); // テーブルを作り直す（古いキーは、使えなくなる）
+      await sync.touch();
+      expect(sync.expired, isTrue);
+      expect(sync.connected, isFalse);
+      expect(st.serverKey, isNull);
+    });
+
     test('通信できないとき（サーバーが止まっている）は、日本語の説明で失敗する', () async {
       final c = ServerClient(Uri.parse('http://127.0.0.1:9'), 'a' * 43, allowHttp: true, timeout: const Duration(seconds: 3));
       await expectLater(c.connect(), throwsA(predicate<ServerException>((e) => e.message.contains('つながりません'))));

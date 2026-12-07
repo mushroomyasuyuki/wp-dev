@@ -270,4 +270,25 @@ void main() {
     await open(const SettingsScreen());
     expect(find.text('締め日とシフトの期間'), findsOneWidget);
   });
+
+  testWidgets('スタッフにリンクを送る：同意の確認が出て、「やめる」なら、何も送らず、つながらない', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final st = await newState(DateTime(2026, 12, 7), closing: 0, before: null);
+    st.data.punchMode = false;
+    await tester.pumpWidget(AppScope(state: st, child: const ShiftApp()));
+    await tester.pumpAndSettle();
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => const AvailabilityScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('スタッフにリンクを送る').last);
+    await tester.pumpAndSettle();
+    expect(find.text('サーバーに保存します。いいですか？'), findsOneWidget);
+    expect(find.textContaining('90日'), findsOneWidget);
+    expect(find.textContaining('時給、PIN、打刻の記録、連絡先は、送りません'), findsOneWidget);
+    await tester.tap(find.text('やめる'));
+    await tester.pumpAndSettle();
+    expect(st.sync.connected, isFalse);
+    expect(st.serverKey, isNull);
+  });
 }

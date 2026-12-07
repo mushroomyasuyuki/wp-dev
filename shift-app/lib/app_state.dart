@@ -59,6 +59,7 @@ class AppState extends ChangeNotifier {
     serverKey = await keyStore.read();
     loaded = true;
     notifyListeners();
+    sync.touch().then((_) => notifyListeners()); // つながっていれば、最後の接続日を新しくする
   }
 
   Future<void> save() async {

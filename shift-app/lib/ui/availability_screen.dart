@@ -5,6 +5,7 @@ import '../models.dart';
 import '../scheduler.dart';
 import '../server_client.dart';
 import 'common.dart';
+import 'server_settings.dart';
 
 /// 希望の入力（S09 の回収状況に相当）。
 /// サーバーにつなぐと、スタッフが自分のスマホで希望を入れられる（専用リンク）。つながないときは、店長が代わりに入れる。
@@ -172,7 +173,30 @@ class _ServerPanelState extends State<_ServerPanel> {
     if (!sync.connected) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 12),
-        child: Notice('サーバーにつなぐと、スタッフが自分のスマホ（アプリなし）で希望を入れられます。設定の「サーバーとの連携」から、つないでください。', kind: NoticeKind.info),
+        child: CardBox(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('スタッフにリンクを送る', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              const Text('スタッフが、自分のスマホ（アプリなし）で、シフト希望を入れたり、確定したシフトを見たりできるようになります。はじめに、サーバーへの保存に同意していただきます。',
+                  style: TextStyle(fontSize: 12, color: C.muted, height: 1.6)),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                icon: const Icon(Icons.send_outlined),
+                label: Text(busy ? '準備しています…' : 'スタッフにリンクを送る'),
+                onPressed: busy
+                    ? null
+                    : () => _run(() async {
+                          final ok = await connectWithConsent(context);
+                          if (ok) await state.sync.syncPeriod(p);
+                        }, done: 'サーバーにつながりました。スタッフごとのリンクを送れます。'),
+              ),
+              if (error != null) ...[const SizedBox(height: 8), Notice(error!, kind: NoticeKind.bad)],
+              if (info != null) ...[const SizedBox(height: 8), Notice(info!, kind: NoticeKind.ok)],
+            ],
+          ),
+        ),
       );
     }
     final links = [
@@ -211,12 +235,8 @@ class _ServerPanelState extends State<_ServerPanel> {
                   ],
                 ),
               ),
-              if (!p.supportsServer) ...[
-                const Notice('この期間は、月をまたいでいます。スタッフのページは、月をまたぐ期間に、まだ対応していません（次の版で対応します）。', kind: NoticeKind.warn),
-                const SizedBox(height: 8),
-              ],
               OutlinedButton.icon(
-                onPressed: busy || !p.supportsServer
+                onPressed: busy
                     ? null
                     : () => _run(() async {
                           await sync.syncStaff();

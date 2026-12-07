@@ -34,6 +34,12 @@ Uri? normalizeServerUrl(String input, {bool allowHttp = false}) {
   return Uri(scheme: u.scheme, host: u.host, port: u.hasPort ? u.port : null, path: path);
 }
 
+/// 自動で連携するときの、つなぎ先（開発元のサーバー）。
+const defaultServerUrl = 'https://shift.mush-office.com';
+
+/// サーバーが、接続のたびに知らせる「つながらないと消える日数」の目安（サーバーと同じ値）。
+const serverRetentionDays = 90;
+
 final _keyPattern = RegExp(r'^[A-Za-z0-9_-]{43}$');
 bool isValidServerKey(String key) => _keyPattern.hasMatch(key);
 
@@ -52,11 +58,11 @@ class ServerClient {
   /// スタッフの専用リンク。トークンはURLの中に入る。
   Uri staffLink(String token) => base.replace(path: '${base.path}/s/$token');
 
-  Future<Map<String, dynamic>> _call(String method, String path, [Object? body]) async {
+  Future<Map<String, dynamic>> _call(String method, String path, [Object? body, bool auth = true]) async {
     if (base.scheme != 'https' && !allowHttp) {
       throw ServerException('安全な接続（https）のサーバーだけ使えます。');
     }
-    if (!isValidServerKey(key)) throw ServerException('接続キーの形がちがいます。');
+    if (auth && !isValidServerKey(key)) throw ServerException('接続キーの形がちがいます。');
     final client = HttpClient()
       ..connectionTimeout = timeout
       ..autoUncompress = true
@@ -65,10 +71,12 @@ class ServerClient {
       final uri = base.replace(path: '${base.path}$path');
       final req = await client.openUrl(method, uri).timeout(timeout);
       req.followRedirects = false;
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $key');
-      // さくらのレンタルサーバー（CGI版PHP）では、Authorization ヘッダーがPHPに届かないことがある。
-      // そのため、同じキーを X-Shift-Key にも入れる。サーバーは、届いたほうを使う。
-      req.headers.set('X-Shift-Key', key);
+      if (auth) {
+        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $key');
+        // さくらのレンタルサーバー（CGI版PHP）では、Authorization ヘッダーがPHPに届かないことがある。
+        // そのため、同じキーを X-Shift-Key にも入れる。サーバーは、届いたほうを使う。
+        req.headers.set('X-Shift-Key', key);
+      }
       req.headers.set(HttpHeaders.acceptHeader, 'application/json');
       if (body != null) {
         req.headers.contentType = ContentType('application', 'json', charset: 'utf-8');
@@ -113,6 +121,8 @@ class ServerClient {
     switch (status) {
       case 401:
         return '接続キーがちがいます。サーバーの初期設定で出たキーを、もう一度確かめてください。';
+      case 503:
+        return 'いまは、新しく連携できません。少したってから、もう一度お試しください。';
       case 404:
         return json == null ? 'サーバーのURLが正しくないようです。' : (json['message'] as String?) ?? '見つかりませんでした。';
       case 413:
@@ -124,6 +134,14 @@ class ServerClient {
         final m = json?['message'];
         return m is String && m.length < 120 ? m : 'サーバーとの通信に失敗しました（$status）。';
     }
+  }
+
+  /// お店を、サーバーに自動で作る（接続キーは、ここで初めて作られて、返ってくる）。キーは、この端末の中だけに置く。
+  Future<String> register(String storeName) async {
+    final r = await _call('POST', '/api/v1/register', {'name': storeName}, false);
+    final k = r['key'];
+    if (k is! String || !isValidServerKey(k)) throw ServerException('サーバーからの返事が正しくありません。');
+    return k;
   }
 
   /// 接続の確認。お店の名前を返す。
@@ -165,10 +183,14 @@ class ServerClient {
     required String? deadline,
     required bool allowViewAll,
     required List<({int day, bool closed, String? holiday})> days,
+    String? startDate, // 月をまたぐ期間（締め日が末日でないお店）の、最初の日と最後の日
+    String? endDate,
   }) async {
     await _call('PUT', '/api/v1/periods/$periodId', {
       'year': year,
       'month': month,
+      'startDate': ?startDate,
+      'endDate': ?endDate,
       'status': status,
       'deadline': deadline,
       'allowViewAll': allowViewAll,

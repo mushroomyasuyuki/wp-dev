@@ -81,6 +81,39 @@ class ServerSync {
     return name;
   }
 
+  /// サーバーが、90日つながらなかったために、データを消したとき、true（設定画面で、お知らせを出す）。
+  bool expired = false;
+
+  /// はじめてスタッフにリンクを送るとき：サーバーに、お店を自動で作って、つなぐ（同意を得たあとに呼ぶ）。
+  /// つなぐ先は、開発元のサーバー。接続キーは、サーバーから返ってきて、この端末の安全な領域にだけ保存する。
+  Future<void> autoConnect({String? serverUrl}) async {
+    final base = normalizeServerUrl(serverUrl ?? defaultServerUrl, allowHttp: allowHttpForTests)!;
+    final name = (_d.store?.name.trim().isEmpty ?? true) ? 'お店' : _d.store!.name.trim();
+    final key = await ServerClient(base, '', allowHttp: allowHttpForTests).register(name);
+    await ServerClient(base, key, allowHttp: allowHttpForTests).connect();
+    await state.setServerKey(key);
+    await state.update((d) => d.serverUrl = base.toString());
+    expired = false;
+    await syncStaff();
+  }
+
+  /// アプリを開いたときに、そっと接続を確かめる（最後の接続日が新しくなる）。
+  /// サーバーのデータが、期限で消えていたときは、接続の記録を消して、お知らせを出す。
+  Future<void> touch() async {
+    final c = client;
+    if (c == null) return;
+    try {
+      await c.connect();
+    } on ServerException catch (e) {
+      if (e.status == 401) {
+        expired = true;
+        await disconnect();
+      }
+    } catch (_) {
+      // 電波がないときなどは、何もしない
+    }
+  }
+
   /// 接続をやめる。端末にあるキーと、専用リンクの記録を消す（サーバー側のデータは、そのまま残る）。
   Future<void> disconnect() async {
     await state.setServerKey(null);
@@ -134,11 +167,13 @@ class ServerSync {
   /// 月の情報（休業日・祝日・締切）を送る。確定済みなら published、それ以外は collecting（希望の受付中）。
   Future<void> syncPeriod(Period p) async {
     final c = client;
-    if (c == null || !p.supportsServer) return;
+    if (c == null) return;
     await c.putPeriod(
       p.id,
       year: p.year,
       month: p.month,
+      startDate: p.supportsServer ? null : _ymd(p.start),
+      endDate: p.supportsServer ? null : _ymd(p.end),
       status: p.status == PeriodStatus.published ? 'published' : 'collecting',
       deadline: p.deadline == null ? null : _ymd(p.deadline!),
       allowViewAll: _d.allowStaffViewAll,
@@ -154,7 +189,6 @@ class ServerSync {
   Future<int> pullAvailability(Period p) async {
     final c = client;
     if (c == null) throw ServerException('サーバーにつながっていません。');
-    if (!p.supportsServer) throw ServerException('月をまたぐ期間は、スタッフのページに、まだ対応していません。');
     final subs = await c.getAvailability(p.id);
     var n = 0;
     await state.update((d) {
