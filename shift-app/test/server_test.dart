@@ -39,13 +39,7 @@ void main() {
     });
   });
 
-  // 同じ検査を、単体のサーバーと、WordPress のプラグインの両方に対して行う。
   e2eGroup('アプリ ⇄ 単体のサーバー（PHP + MariaDB）', PhpServer.start);
-  // WordPress が用意されているときだけ（環境変数 SHIFT_WP_DIR、または既定の場所）。
-  final wpDir = Platform.environment['SHIFT_WP_DIR'] ?? '/tmp/claude-0/wpbuild/wpsite';
-  if (File('$wpDir/wp-load.php').existsSync()) {
-    e2eGroup('アプリ ⇄ WordPress のプラグイン', PhpServer.startWp);
-  }
 }
 
 void e2eGroup(String label, Future<PhpServer> Function() start) {
@@ -95,8 +89,7 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
 
       // 接続（キーは安全な保管場所へ、URLは設定へ）
       final name = await sync.connect(server.baseUrl, key);
-      // 単体のサーバーは初期設定で入れた名前、WordPress はサイトの名前（テスト用のサイト名）になる。
-      expect(name, server.isWp ? 'テストサイト' : 'テスト食堂');
+      expect(name, 'テスト食堂');
       expect(sync.connected, isTrue);
       expect(st.serverKey, key);
       expect(st.data.serverUrl, server.baseUrl);
@@ -224,7 +217,6 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
     });
 
     test('月をまたぐ期間（20日締め）でも、スタッフのページ・提出・取り込みが動く', () async {
-      if (server.isWp) return; // WordPress のプラグインは保守停止中。月をまたぐ期間には対応しない
       final st = await newApp();
       st.data.store!.closingDay = 20;
       final sync = syncOf(st);
@@ -271,9 +263,8 @@ String jsonOfData(AppState st) => st.data.toJson().toString();
 /// サーバー側のテーブルの列名を一覧にして返す（個人情報の列がないことの確認用）。
 class PhpServerDump {
   static Future<String> tables(PhpServer s) async {
-    // WordPress のときは、WordPress のほかのテーブルを除いて、このプラグインのテーブルだけを見る。
-    final dsn = 'mysql:unix_socket=/tmp/claude-0/mdb/sock;dbname=${s.isWp ? 'wptest' : 'shifttest'};charset=utf8mb4';
-    final like = s.isWp ? "wp_shiftapp_%" : "%";
+    const dsn = 'mysql:unix_socket=/tmp/claude-0/mdb/sock;dbname=shifttest;charset=utf8mb4';
+    const like = '%';
     final r = await Process.run('php', [
       '-r',
       "\$p=new PDO('$dsn','shift','testpass');\$o='';"
