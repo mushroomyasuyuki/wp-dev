@@ -35,6 +35,8 @@ class DayEditScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (d.noteOn(p.date(day)).isNotEmpty)
+              Padding(padding: const EdgeInsets.only(bottom: 12), child: Notice('メモ：${d.noteOn(p.date(day))}', kind: NoticeKind.info)),
             if (!editable) const Padding(padding: EdgeInsets.only(bottom: 12), child: Notice('確定済みのため、変更できません。', kind: NoticeKind.info)),
             for (final t in d.shiftTypes) ...[
               _TypeBlock(day: day, type: t, editable: editable),

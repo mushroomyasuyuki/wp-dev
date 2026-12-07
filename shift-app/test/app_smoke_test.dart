@@ -84,9 +84,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.add_circle_outline).first);
     await tester.pump();
-    await tester.tap(find.text('この日の人数を決める'));
+    await tester.enterText(find.byType(TextField).last, '団体予約');
+    await tester.tap(find.text('保存する'));
     await tester.pumpAndSettle();
     expect(state.data.dayRequirements.length, 1);
+    expect(state.data.dayNotes.values, ['団体予約']);
+    expect(find.text('団体予約'), findsOneWidget, reason: 'カレンダーにメモが出る');
     await back();
     await open(const AvailabilityScreen());
     await back();

@@ -248,9 +248,10 @@ class _ResultScreenState extends State<ResultScreen> {
     }
     final need = d.shiftTypes.fold<int>(0, (a, t) => a + d.needOn(p.date(day), t.id));
     final filled = p.assignments.where((a) => a.day == day).length;
+    final note = d.noteOn(p.date(day));
     return Semantics(
       button: true,
-      label: '${p.date(day).month}月${p.date(day).day}日 $filled人 必要$need人${short ? ' 不足あり' : ''}',
+      label: '${p.date(day).month}月${p.date(day).day}日 $filled人 必要$need人${short ? ' 不足あり' : ''}${note.isEmpty ? '' : ' メモ：$note'}',
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: () => _openDay(day),
@@ -265,6 +266,7 @@ class _ResultScreenState extends State<ResultScreen> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               FittedBox(fit: BoxFit.scaleDown, child: Text(p.dayText(day), style: TextStyle(fontSize: 12, color: dateTextColor(p.date(day))))),
+              if (note.isNotEmpty) const Icon(Icons.sticky_note_2_outlined, size: 10, color: C.accent),
               FittedBox(fit: BoxFit.scaleDown, child: Text('$filled/$need', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: short ? C.badText : C.okText))),
             ],
           ),

@@ -49,11 +49,12 @@ class _DailyRequirementsScreenState extends State<DailyRequirementsScreen> {
     final d = state.data;
     final counts = {for (final t in d.shiftTypes) t.id: d.needOn(date, t.id)};
     final hadOverride = d.hasDayOverride(date);
+    final note = d.noteOn(date);
     final result = await showModalBottomSheet<_EditResult>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (c) => _DayEditSheet(date: date, types: d.shiftTypes, counts: counts, hadOverride: hadOverride, standard: {
+      builder: (c) => _DayEditSheet(date: date, types: d.shiftTypes, counts: counts, hadOverride: hadOverride, note: note, standard: {
         for (final t in d.shiftTypes) t.id: d.need(date.weekday, t.id),
       }),
     );
@@ -64,6 +65,11 @@ class _DailyRequirementsScreenState extends State<DailyRequirementsScreen> {
         d.dayRequirements.remove(key);
       } else {
         d.dayRequirements[key] = {...result.counts};
+      }
+      if (result.note.isEmpty) {
+        d.dayNotes.remove(key);
+      } else {
+        d.dayNotes[key] = result.note;
       }
     });
   }
@@ -122,22 +128,23 @@ class _DailyRequirementsScreenState extends State<DailyRequirementsScreen> {
   }
 
   Widget _cell(AppData d, int? day) {
-    if (day == null) return const SizedBox(height: 64);
+    if (day == null) return const SizedBox(height: 72);
     final date = DateTime(month.year, month.month, day);
     final closed = isClosedDate(d, date);
     final total = d.shiftTypes.fold<int>(0, (a, t) => a + d.needOn(date, t.id));
     final over = d.hasDayOverride(date);
+    final note = d.noteOn(date);
     final holiday = isHoliday(date);
     return Padding(
       padding: const EdgeInsets.all(2),
       child: Semantics(
         button: !closed,
-        label: '${month.month}月$day日 ${closed ? '休み' : '必要$total人${over ? '（変更あり）' : ''}'}',
+        label: '${month.month}月$day日 ${closed ? '休み' : '必要$total人${over ? '（変更あり）' : ''}'}${note.isEmpty ? '' : ' メモ：$note'}',
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
           onTap: closed ? null : () => _edit(date),
           child: Container(
-            height: 60,
+            height: 72,
             decoration: BoxDecoration(
               color: closed ? C.soft : (dateBg(date) ?? Colors.white),
               borderRadius: BorderRadius.circular(8),
@@ -149,6 +156,11 @@ class _DailyRequirementsScreenState extends State<DailyRequirementsScreen> {
                 Text('$day', style: TextStyle(fontSize: 12, color: dateTextColor(date), fontWeight: holiday ? FontWeight.w700 : FontWeight.w400)),
                 const SizedBox(height: 2),
                 Text(closed ? '休' : '$total人', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: closed ? C.muted : C.ink)),
+                if (note.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9, color: C.accent)),
+                  ),
               ],
             ),
           ),
@@ -159,17 +171,19 @@ class _DailyRequirementsScreenState extends State<DailyRequirementsScreen> {
 }
 
 class _EditResult {
-  _EditResult({required this.counts, this.reset = false});
+  _EditResult({required this.counts, this.reset = false, this.note = ''});
   final Map<String, int> counts;
   final bool reset;
+  final String note;
 }
 
 class _DayEditSheet extends StatefulWidget {
-  const _DayEditSheet({required this.date, required this.types, required this.counts, required this.hadOverride, required this.standard});
+  const _DayEditSheet({required this.date, required this.types, required this.counts, required this.hadOverride, required this.note, required this.standard});
   final DateTime date;
   final List<ShiftType> types;
   final Map<String, int> counts;
   final bool hadOverride;
+  final String note;
   final Map<String, int> standard;
 
   @override
@@ -178,6 +192,13 @@ class _DayEditSheet extends StatefulWidget {
 
 class _DayEditSheetState extends State<_DayEditSheet> {
   late final Map<String, int> counts = {...widget.counts};
+  late final TextEditingController noteCtrl = TextEditingController(text: widget.note);
+
+  @override
+  void dispose() {
+    noteCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -209,14 +230,20 @@ class _DayEditSheetState extends State<_DayEditSheet> {
                 ),
               ],
             ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
+          TextField(
+            controller: noteCtrl,
+            maxLength: 40,
+            decoration: const InputDecoration(labelText: 'メモ（任意）', hintText: '例：団体予約、棚卸し'),
+          ),
+          const SizedBox(height: 4),
           Row(
             children: [
               if (widget.hadOverride)
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: () => Navigator.pop(context, _EditResult(counts: const {}, reset: true)),
-                    child: const Text('曜日の標準に戻す'),
+                    onPressed: () => Navigator.pop(context, _EditResult(counts: const {}, reset: true, note: noteCtrl.text.trim())),
+                    child: const Text('人数を標準に戻す'),
                   ),
                 ),
               if (widget.hadOverride) const SizedBox(width: 8),
@@ -225,9 +252,10 @@ class _DayEditSheetState extends State<_DayEditSheet> {
                   onPressed: () {
                     // 標準と同じ人数なら、「変えた日」にはしない。
                     final same = widget.types.every((t) => (counts[t.id] ?? 0) == (widget.standard[t.id] ?? 0));
-                    Navigator.pop(context, same ? _EditResult(counts: const {}, reset: true) : _EditResult(counts: counts));
+                    final note = noteCtrl.text.trim();
+                    Navigator.pop(context, same ? _EditResult(counts: const {}, reset: true, note: note) : _EditResult(counts: counts, note: note));
                   },
-                  child: const Text('この日の人数を決める'),
+                  child: const Text('保存する'),
                 ),
               ),
             ],

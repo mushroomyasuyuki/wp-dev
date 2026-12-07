@@ -77,6 +77,16 @@ void main() {
     expect(AppData.fromJson(j).dayRequirements, isEmpty);
   });
 
+  test('日ごとのメモは、保存して読み込んでも残る。古いデータ（項目なし）も読める', () {
+    final (d, p) = sample();
+    d.dayNotes[AppData.dayKey(p.date(15))] = '棚卸し';
+    final j = jsonDecode(jsonEncode(d.toJson())) as Map<String, dynamic>;
+    expect(AppData.fromJson(j).noteOn(p.date(15)), '棚卸し');
+    expect(AppData.fromJson(j).noteOn(p.date(16)), '');
+    j.remove('dayNotes');
+    expect(AppData.fromJson(j).dayNotes, isEmpty);
+  });
+
   test('日付のキーは、月・日が1桁でも、桁をそろえる', () {
     expect(AppData.dayKey(DateTime(2027, 1, 5)), '2027-01-05');
   });
