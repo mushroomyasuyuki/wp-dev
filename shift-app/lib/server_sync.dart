@@ -104,6 +104,7 @@ class ServerSync {
     if (c == null) return;
     try {
       await c.connect();
+      await pullPunches();
     } on ServerException catch (e) {
       if (e.status == 401) {
         expired = true;
@@ -112,6 +113,86 @@ class ServerSync {
     } catch (_) {
       // 電波がないときなどは、何もしない
     }
+  }
+
+  /// お店の場所と、打刻できる距離を、サーバーに送る（GPSでの打刻を使う）。
+  Future<void> setPunchLocation(double lat, double lng, int radius) async {
+    final c = client;
+    if (c == null) throw ServerException('サーバーにつながっていません。');
+    await c.putPunchLocation(lat: lat, lng: lng, radius: radius);
+    await state.update((d) {
+      d.store!
+        ..punchLat = lat
+        ..punchLng = lng
+        ..punchRadius = radius;
+    });
+  }
+
+  Future<void> disablePunchLocation() async {
+    final c = client;
+    if (c == null) throw ServerException('サーバーにつながっていません。');
+    await c.putPunchLocation();
+    await state.update((d) {
+      d.store!
+        ..punchLat = null
+        ..punchLng = null;
+    });
+  }
+
+  /// QRコードを作る（作り直すと、古いQRは使えなくなる）。QRに入れるURLを返す。
+  Future<Uri> createQr() async {
+    final c = client;
+    if (c == null) throw ServerException('サーバーにつながっていません。');
+    final t = await c.createQr();
+    await state.update((d) => d.qrToken = t);
+    return c.qrLink(t);
+  }
+
+  Future<void> disableQr() async {
+    final c = client;
+    if (c == null) throw ServerException('サーバーにつながっていません。');
+    await c.disableQr();
+    await state.update((d) => d.qrToken = null);
+  }
+
+  Uri? get qrUrl {
+    final c = client;
+    final t = _d.qrToken;
+    if (c == null || t == null) return null;
+    return c.qrLink(t);
+  }
+
+  /// スタッフのページで押された打刻を、アプリの打刻の記録に取り込む。取り込んだ件数を返す。
+  /// 出勤は新しい記録を作り、退勤は、いま出勤中の記録に入れる（出勤中でない退勤は、無視する）。
+  Future<int> pullPunches() async {
+    final c = client;
+    if (c == null) return 0;
+    final list = await c.getPunches();
+    if (list.isEmpty) return 0;
+    var n = 0;
+    await state.update((d) {
+      for (final p in list) {
+        if (d.staffById(p.staffId) == null) continue;
+        if (p.isIn) {
+          d.records.add(TimeRecord(id: d.newId('r'), staffId: p.staffId, inAt: p.at));
+          n++;
+        } else {
+          TimeRecord? open;
+          for (final r in d.records.reversed) {
+            if (r.staffId == p.staffId && r.outAt == null) {
+              open = r;
+              break;
+            }
+          }
+          if (open != null && !p.at.isBefore(open.inAt)) {
+            open.outAt = p.at;
+            n++;
+          }
+        }
+      }
+    });
+    await c.ackPunches([for (final p in list) p.id]);
+    return n;
   }
 
   /// 接続をやめる。端末にあるキーと、専用リンクの記録を消す（サーバー側のデータは、そのまま残る）。

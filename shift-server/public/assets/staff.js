@@ -82,4 +82,95 @@
       }
     });
   });
+
+  // ---- タイムカード（GPS・QRコード）
+  const STORE_KEY = 'shiftStaffToken';
+  // 自分専用のページを開いたら、そのスマホに、リンクを覚えさせる（お店のQRコードを読んだときに、本人と分かるように）。
+  const mine = location.pathname.match(/\/s\/([A-Za-z0-9_-]{43})\/?$/);
+  if (mine) { try { localStorage.setItem(STORE_KEY, mine[1]); } catch (e) { /* 保存できなくても、ページは使える */ } }
+
+  const pmsg = document.getElementById('punch-msg');
+  const psay = (text, kind) => { if (pmsg) { pmsg.textContent = text; pmsg.className = 'msg' + (kind ? ' ' + kind : ''); } };
+
+  async function sendPunch(token, body) {
+    const res = await fetch('/s/' + token + '/punch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', referrerPolicy: 'no-referrer', body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok && data.ok, data };
+  }
+
+  // GPSでの打刻（自分専用のページ）
+  const gps = document.getElementById('punch');
+  if (gps && mine) {
+    const btn = gps.querySelector('[data-action="punch"]');
+    const state = document.getElementById('punch-state');
+    let working = gps.dataset.working === '1';
+    const paint = (since) => {
+      btn.textContent = working ? '退勤する' : '出勤する';
+      if (state) state.textContent = working ? '出勤中です' + (since ? '（' + since + '〜）' : '') : 'いまは、退勤しています。';
+    };
+    btn.addEventListener('click', () => {
+      if (!navigator.geolocation) { psay('このブラウザでは、位置情報が使えません。', 'err'); return; }
+      btn.disabled = true;
+      psay('位置を確かめています…', '');
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        try {
+          const r = await sendPunch(mine[1], { kind: working ? 'out' : 'in', lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy });
+          if (r.ok) {
+            working = r.data.kind === 'in';
+            paint(r.data.time);
+            psay((working ? '出勤' : '退勤') + 'を記録しました（' + r.data.time + '）。', 'good');
+          } else {
+            psay(r.data.message || '打刻できませんでした。', 'err');
+          }
+        } catch (e) {
+          psay('通信できませんでした。電波のよい所で、もう一度お試しください。', 'err');
+        } finally { btn.disabled = false; }
+      }, (err) => {
+        btn.disabled = false;
+        psay(err && err.code === 1 ? '位置情報が許可されていません。ブラウザの設定で、許可してください。' : '位置を取得できませんでした。もう一度お試しください。', 'err');
+      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    });
+  }
+
+  // お店のQRコードでの打刻
+  const qr = document.getElementById('qr');
+  if (qr) {
+    const st = document.getElementById('qr-state');
+    const btn = qr.querySelector('[data-action="qr-punch"]');
+    let token = null;
+    try { token = localStorage.getItem(STORE_KEY); } catch (e) { token = null; }
+    let working = false;
+    const paint = (name, since) => {
+      st.textContent = name + 'さん：' + (working ? '出勤中です' + (since ? '（' + since + '〜）' : '') : 'いまは、退勤しています。');
+      btn.textContent = working ? '退勤する' : '出勤する';
+      btn.hidden = false;
+    };
+    const who = { name: '' };
+    if (!token) {
+      st.textContent = 'このスマホでは、まだ、自分専用のページを開いていません。お店からもらったリンクを、一度、開いてから、もう一度、QRコードを読み込んでください。';
+    } else {
+      fetch('/s/' + token + '/punch', { credentials: 'omit', referrerPolicy: 'no-referrer' }).then((r) => r.json()).then((d) => {
+        if (!d.ok) { st.textContent = '自分専用のリンクが、使えなくなっています。お店の人に、新しいリンクをもらってください。'; return; }
+        who.name = d.name; working = !!d.working; paint(d.name, d.since);
+      }).catch(() => { st.textContent = '通信できませんでした。電波のよい所で、もう一度お試しください。'; });
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        psay('送っています…', '');
+        try {
+          const r = await sendPunch(token, { kind: working ? 'out' : 'in', qr: qr.dataset.qr });
+          if (r.ok) {
+            working = r.data.kind === 'in';
+            paint(who.name, r.data.time);
+            psay((working ? '出勤' : '退勤') + 'を記録しました（' + r.data.time + '）。', 'good');
+          } else {
+            psay(r.data.message || '打刻できませんでした。', 'err');
+          }
+        } catch (e) {
+          psay('通信できませんでした。電波のよい所で、もう一度お試しください。', 'err');
+        } finally { btn.disabled = false; }
+      });
+    }
+  }
 })();

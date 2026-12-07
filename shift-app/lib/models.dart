@@ -173,6 +173,9 @@ class Store {
     this.autoBreak = true,
     this.closingDay = 0,
     this.deadlineDaysBefore,
+    this.punchLat,
+    this.punchLng,
+    this.punchRadius = 200,
   });
 
   String name;
@@ -187,6 +190,9 @@ class Store {
   RoundMode roundMode;
   bool autoBreak; // 実働から休憩を自動で差し引く
   int closingDay; // 締め日。0=末日、1〜28=毎月その日。シフトの期間は、締め日にあわせる
+  double? punchLat; // お店の場所。スタッフのページでの、GPSの打刻に使う（null=GPSでの打刻は、使わない）
+  double? punchLng;
+  int punchRadius; // 打刻できる距離（m）
   int? deadlineDaysBefore; // 次の期間の希望の提出期限を、今の期間の締め日の何日前にするか（null=自動で決めない）
 
   Map<String, dynamic> toJson() => {
@@ -203,6 +209,9 @@ class Store {
         'autoBreak': autoBreak,
         'closingDay': closingDay,
         'deadlineDaysBefore': deadlineDaysBefore,
+        'punchLat': punchLat,
+        'punchLng': punchLng,
+        'punchRadius': punchRadius,
       };
 
   factory Store.fromJson(Map<String, dynamic> j) => Store(
@@ -220,6 +229,9 @@ class Store {
         autoBreak: (j['autoBreak'] as bool?) ?? true,
         closingDay: (j['closingDay'] as int?) != null && (j['closingDay'] as int) >= 1 && (j['closingDay'] as int) <= 28 ? j['closingDay'] as int : 0,
         deadlineDaysBefore: (j['deadlineDaysBefore'] as int?)?.clamp(0, 60),
+        punchLat: (j['punchLat'] as num?)?.toDouble(),
+        punchLng: (j['punchLng'] as num?)?.toDouble(),
+        punchRadius: ((j['punchRadius'] as int?) ?? 200).clamp(20, 2000),
       );
 }
 
@@ -430,6 +442,7 @@ class AppData {
     this.mgrLockedUntil,
     this.punchMode = false,
     this.serverUrl,
+    this.qrToken,
     Map<String, String>? staffTokens,
     this.allowStaffViewAll = true,
   })  : staffTokens = staffTokens ?? {},
@@ -461,6 +474,7 @@ class AppData {
   int mgrFails;
   DateTime? mgrLockedUntil;
   bool punchMode; // 打刻の画面を開いたまま（アプリを開き直しても、打刻の画面に戻る）
+  String? qrToken; // お店に貼るQRコードの秘密の文字列（null=QRでの打刻は、使わない）
   String? serverUrl; // つなぐサーバーのURL（接続キーは、ここではなく安全な保管場所に入れる）
   Map<String, String> staffTokens; // スタッフID → 専用リンクのトークン（サーバーが作ったもの）
   bool allowStaffViewAll; // スタッフが、全員の確定シフトを見られる
@@ -521,6 +535,7 @@ class AppData {
         'mgrLockedUntil': mgrLockedUntil?.toUtc().toIso8601String(),
         'punchMode': punchMode,
         'serverUrl': serverUrl,
+        'qrToken': qrToken,
         'staffTokens': staffTokens,
         'allowStaffViewAll': allowStaffViewAll,
       };
@@ -561,6 +576,7 @@ class AppData {
       mgrLockedUntil: j['mgrLockedUntil'] == null ? null : DateTime.tryParse(j['mgrLockedUntil'] as String)?.toLocal(),
       punchMode: (j['punchMode'] as bool?) ?? false,
       serverUrl: j['serverUrl'] as String?,
+      qrToken: j['qrToken'] as String?,
       staffTokens: ((j['staffTokens'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, '$v')),
       allowStaffViewAll: (j['allowStaffViewAll'] as bool?) ?? true,
     );

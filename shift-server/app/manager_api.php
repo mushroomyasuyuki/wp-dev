@@ -169,6 +169,62 @@ function handleManager(string $method, string $path): never
         json(200, ['ok' => true]);
     }
 
+    // 打刻の設定：GPS（お店の場所と、打刻できる距離）。enabled=false で、GPSでの打刻をやめる。
+    if ($method === 'PUT' && $path === '/api/v1/store/punch') {
+        $b = readJsonBody();
+        if (isset($b['enabled']) && $b['enabled'] === false) {
+            db()->prepare('UPDATE stores SET punch_lat = NULL, punch_lng = NULL, punch_radius = NULL WHERE id = ?')->execute([$sid]);
+            json(200, ['ok' => true]);
+        }
+        $lat = $b['lat'] ?? null;
+        $lng = $b['lng'] ?? null;
+        $radius = $b['radius'] ?? null;
+        if (!(is_int($lat) || is_float($lat)) || !(is_int($lng) || is_float($lng)) || $lat < -90 || $lat > 90 || $lng < -180 || $lng > 180
+            || !is_int($radius) || $radius < 20 || $radius > 2000) {
+            throw new HttpError(400, 'お店の場所か、距離が正しくありません。', 'bad_request');
+        }
+        db()->prepare('UPDATE stores SET punch_lat = ?, punch_lng = ?, punch_radius = ? WHERE id = ?')->execute([(float) $lat, (float) $lng, $radius, $sid]);
+        json(200, ['ok' => true]);
+    }
+
+    // お店に貼るQRコードの秘密の文字列を作る（作り直すと、古いQRはすぐ使えなくなる）。enabled=false で、QRでの打刻をやめる。
+    if ($method === 'POST' && $path === '/api/v1/store/qr') {
+        $b = readJsonBody();
+        if (isset($b['enabled']) && $b['enabled'] === false) {
+            db()->prepare('UPDATE stores SET qr_hash = NULL WHERE id = ?')->execute([$sid]);
+            json(200, ['ok' => true]);
+        }
+        $t = newToken();
+        db()->prepare('UPDATE stores SET qr_hash = ? WHERE id = ?')->execute([hashToken($t), $sid]);
+        json(200, ['ok' => true, 'token' => $t]);
+    }
+
+    // スタッフのページで押された打刻の取り込み（まだ取り込んでいないもの）
+    if ($method === 'GET' && $path === '/api/v1/punches') {
+        $st = db()->prepare('SELECT p.id, s.ext_id, p.kind, p.at FROM punches p JOIN staff s ON s.id = p.staff_id
+                             WHERE s.store_id = ? AND p.pulled_at IS NULL ORDER BY p.id LIMIT 500');
+        $st->execute([$sid]);
+        $out = [];
+        foreach ($st->fetchAll() as $r) {
+            $out[] = ['id' => (int) $r['id'], 'staff' => $r['ext_id'], 'kind' => $r['kind'], 'at' => (new \DateTimeImmutable((string) $r['at'], new \DateTimeZone(TZ)))->format(DATE_ATOM)];
+        }
+        json(200, ['ok' => true, 'punches' => $out]);
+    }
+    if ($method === 'POST' && $path === '/api/v1/punches/ack') {
+        $b = readJsonBody();
+        $ids = $b['ids'] ?? null;
+        if (!is_array($ids) || count($ids) > 500) {
+            throw new HttpError(400, '打刻の指定が正しくありません。', 'bad_request');
+        }
+        $upd = db()->prepare('UPDATE punches p JOIN staff s ON s.id = p.staff_id SET p.pulled_at = ? WHERE p.id = ? AND s.store_id = ? AND p.pulled_at IS NULL');
+        foreach ($ids as $id) {
+            if (is_int($id)) {
+                $upd->execute([nowSql(), $id, $sid]);
+            }
+        }
+        json(200, ['ok' => true]);
+    }
+
     // 月（期）の登録・更新：スタッフのページに出す、月の情報
     if ($method === 'PUT' && preg_match('#^/api/v1/periods/([A-Za-z0-9_-]{1,40})$#', $path, $m)) {
         $b = readJsonBody();

@@ -35,6 +35,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     final label = periodLabelOf(AppScope.of(context).data.store?.closingDay ?? 0, now);
     year = label.$1;
     month = label.$2;
+    // スタッフのページで押された打刻を、そっと取り込む（失敗しても、画面は使える）。
+    final sync = AppScope.of(context).sync;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        await sync.pullPunches();
+      } catch (_) {}
+    });
   }
 
   void _shift(int delta) {

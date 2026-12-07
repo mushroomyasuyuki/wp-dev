@@ -4,9 +4,11 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
+import 'server_client.dart';
 import 'server_sync.dart';
 
 class AppState extends ChangeNotifier {
@@ -31,6 +33,9 @@ class AppState extends ChangeNotifier {
     serverKey = key;
     notifyListeners();
   }
+
+  /// いまの場所を取る（お店の場所を決めるとき）。テストで差し替えられるようにしている。
+  Future<({double lat, double lng})> Function() locate = defaultLocate;
 
   /// いまの時刻。テストで差し替えられるようにしている。
   DateTime Function() clock = DateTime.now;
@@ -179,4 +184,18 @@ class AppState extends ChangeNotifier {
     data = AppData();
     notifyListeners();
   }
+}
+
+/// 端末のGPSで、いまの場所を取る。許可がないときは、日本語の説明で失敗する。
+Future<({double lat, double lng})> defaultLocate() async {
+  if (!await Geolocator.isLocationServiceEnabled()) {
+    throw ServerException('端末の位置情報が、オフです。設定で、オンにしてください。');
+  }
+  var perm = await Geolocator.checkPermission();
+  if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
+  if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+    throw ServerException('位置情報が許可されていません。端末の設定で、このアプリの位置情報を許可してください。');
+  }
+  final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)));
+  return (lat: pos.latitude, lng: pos.longitude);
 }

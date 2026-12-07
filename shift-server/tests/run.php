@@ -61,7 +61,7 @@ file_put_contents($tmp . '/app/config.php', '<?php return ' . var_export([
 $pdo = new TestPdo($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 if (!$wpMode) {
     $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
-    foreach (['availability', 'submissions', 'periods', 'staff', 'stores', 'rate_limits'] as $t) {
+    foreach (['punches', 'availability', 'submissions', 'periods', 'staff', 'stores', 'rate_limits'] as $t) {
         $pdo->exec("DROP TABLE IF EXISTS $t");
     }
     $pdo->exec('SET FOREIGN_KEY_CHECKS=1');

@@ -7,6 +7,10 @@ CREATE TABLE IF NOT EXISTS stores (
   key_hash        CHAR(64)     NOT NULL,          -- 店長の接続キーのハッシュ（キーそのものは保存しない）
   created_at      DATETIME     NOT NULL,
   last_seen_at    DATETIME     NULL,              -- 店長のアプリが最後に接続した日時（90日つながらないと、自動で消える）
+  punch_lat       DOUBLE       NULL,              -- お店の場所（スタッフのページでの打刻の、GPSの判定に使う）
+  punch_lng       DOUBLE       NULL,
+  punch_radius    SMALLINT UNSIGNED NULL,         -- この距離（m）以内で打刻できる。NULL なら、GPSでの打刻は使わない
+  qr_hash         CHAR(64)     NULL,              -- お店に貼るQRコードの秘密の文字列のハッシュ（NULL なら、QRでの打刻は使わない）
   UNIQUE KEY uq_stores_key (key_hash)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -70,4 +74,16 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   window_start    INT UNSIGNED NOT NULL,          -- 区切りの開始（UNIX秒）
   hits            INT UNSIGNED NOT NULL DEFAULT 0,
   PRIMARY KEY (bucket, window_start)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- スタッフのページでの打刻（店長のアプリが取り込んだら、印をつけ、数日で消える）。位置情報は、保存しない。
+CREATE TABLE IF NOT EXISTS punches (
+  id              INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  staff_id        INT UNSIGNED NOT NULL,
+  kind            VARCHAR(3)   NOT NULL,          -- in / out
+  via             VARCHAR(3)   NOT NULL DEFAULT 'gps',  -- gps / qr
+  at              DATETIME     NOT NULL,          -- サーバーの時計（日本時間）
+  pulled_at       DATETIME     NULL,
+  KEY ix_punches_staff (staff_id, id),
+  CONSTRAINT fk_punches_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

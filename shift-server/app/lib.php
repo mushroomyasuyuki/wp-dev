@@ -260,3 +260,24 @@ function purgeInactiveStores(?\DateTimeImmutable $at = null): int
     $st->execute([$limit, $emptyLimit]);
     return $st->rowCount();
 }
+
+/** 2点（緯度・経度）の距離（メートル）。 */
+function distanceMeters(float $lat1, float $lng1, float $lat2, float $lng2): float
+{
+    $r = 6371000.0;
+    $p1 = deg2rad($lat1);
+    $p2 = deg2rad($lat2);
+    $dp = $p2 - $p1;
+    $dl = deg2rad($lng2 - $lng1);
+    $a = sin($dp / 2) ** 2 + cos($p1) * cos($p2) * sin($dl / 2) ** 2;
+    return 2 * $r * asin(min(1.0, sqrt($a)));
+}
+
+/** 取り込み済みの打刻を、数日たったら消す（cleanup から呼ぶ）。 */
+function purgePulledPunches(?\DateTimeImmutable $at = null): int
+{
+    $at ??= now();
+    $st = db()->prepare('DELETE FROM punches WHERE pulled_at IS NOT NULL AND pulled_at < ?');
+    $st->execute([$at->modify('-3 days')->format('Y-m-d H:i:s')]);
+    return $st->rowCount();
+}

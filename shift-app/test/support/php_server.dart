@@ -68,7 +68,7 @@ class PhpServer {
     final reset = await Process.run('php', [
       '-r',
       "\$p=new PDO('$dsn','$user','$pass');\$p->exec('SET FOREIGN_KEY_CHECKS=0');"
-          "foreach(['availability','submissions','periods','staff','stores','rate_limits'] as \$t)\$p->exec('DROP TABLE IF EXISTS '.\$t);"
+          "foreach(['punches','availability','submissions','periods','staff','stores','rate_limits'] as \$t)\$p->exec('DROP TABLE IF EXISTS '.\$t);"
     ]);
     if (reset.exitCode != 0) throw StateError('データベースの準備に失敗: ${reset.stderr}');
     final port = 20000 + Random().nextInt(20000);
@@ -92,7 +92,7 @@ class PhpServer {
     final r = await Process.run('php', [
       '-r',
       "\$p=new PDO('$dsn','$user','$pass');\$p->exec('SET FOREIGN_KEY_CHECKS=0');"
-          "foreach(['availability','submissions','periods','staff','stores','rate_limits'] as \$t)\$p->exec('DROP TABLE IF EXISTS '.\$t);"
+          "foreach(['punches','availability','submissions','periods','staff','stores','rate_limits'] as \$t)\$p->exec('DROP TABLE IF EXISTS '.\$t);"
     ]);
     if (r.exitCode != 0) throw StateError('データベースを空にできませんでした: ${r.stderr}');
     final lock = File('${dir.path}/app/.installed');
@@ -129,6 +129,20 @@ class PhpServer {
       final req = await c.postUrl(Uri.parse('$baseUrl/s/$token/availability'));
       req.headers.contentType = ContentType('application', 'json', charset: 'utf-8');
       req.add(utf8.encode(jsonEncode({'period': period, 'days': days, 'note': note})));
+      final res = await req.close();
+      return jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
+    } finally {
+      c.close();
+    }
+  }
+
+  /// スタッフとして、打刻する（GPSなら lat/lng/accuracy、QRなら qr）。
+  Future<Map<String, dynamic>> punchAsStaff(String token, Map<String, dynamic> body) async {
+    final c = HttpClient();
+    try {
+      final req = await c.postUrl(Uri.parse('$baseUrl/s/$token/punch'));
+      req.headers.contentType = ContentType('application', 'json', charset: 'utf-8');
+      req.add(utf8.encode(jsonEncode(body)));
       final res = await req.close();
       return jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
     } finally {

@@ -157,3 +157,9 @@ sudo mariadb -e "DROP DATABASE shiftrestore"
 - `/etc/cron.d/shift-cleanup` に、`23 4 * * * www-data php /var/www/shift/bin/admin.php cleanup` を書く（1日1回）。実行ユーザーは、`config.php` を読める人にする。
 - 消すだけで、元には戻せない。バックアップ（毎日）には、消す前のデータが残る。
 - **確かめていないもの**：本番での cron の自動実行（テストでは、手でコマンドを実行して、消えることを確認）。
+
+## 追加：スタッフのページでの打刻（GPS／QR）（v0.4.0）
+1. バックアップ：`sudo cp -a /var/www/shift /var/www/shift.bak-0.3.0`
+2. 新しいzipを展開して、`app/` `public/` `bin/` を上書き（config.php・.installed は触らない）。所有者は `chown -R www-data:www-data`。
+3. `cd /var/www/shift && sudo -u www-data php bin/admin.php migrate`（stores に punch_* と qr_hash、punches テーブルが増えます。何度実行しても安全）
+4. 設定ファイルの変更は、ありません。取り込み済みの打刻は、`cleanup`（毎日のcron）で3日後に消えます。

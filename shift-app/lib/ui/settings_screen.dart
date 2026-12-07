@@ -7,9 +7,10 @@ import 'common.dart';
 import 'holiday_settings.dart';
 import 'pin_flows.dart';
 import 'server_settings.dart';
+import 'web_punch.dart';
 import 'shift_type_editor.dart';
 
-const appVersion = '0.4.1';
+const appVersion = '0.5.0';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {
@@ -114,6 +115,7 @@ class SettingsScreen extends StatelessWidget {
             const SizedBox(height: 16),
             const SectionLabel('サーバーとの連携（スタッフのページ）'),
             const ServerCard(),
+            if (state.sync.connected) ...[const SizedBox(height: 16), const SectionLabel('スタッフのページでの打刻'), const WebPunchCard()],
             const SizedBox(height: 16),
             const SectionLabel('打刻（タイムカード）'),
             CardBox(

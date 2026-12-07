@@ -251,6 +251,54 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
       expect(st.serverKey, isNull);
     });
 
+    test('打刻：GPS（お店の近く）とQRコードで、スタッフのページから打刻 → アプリの打刻の記録に取り込まれる', () async {
+      final st = await newApp();
+      final sync = syncOf(st);
+      st.locate = () async => (lat: 35.0, lng: 139.0);
+      await sync.connect(server.baseUrl, key);
+      await sync.syncStaff();
+      final yasu = st.data.staff.first;
+      final tok = st.data.staffTokens[yasu.id]!;
+      // 何も設定していないときは、打刻できない
+      expect((await server.punchAsStaff(tok, {'kind': 'in', 'lat': 35.0, 'lng': 139.0, 'accuracy': 10}))['ok'], isFalse);
+      // お店の場所（GPS）
+      final here = await st.locate();
+      await sync.setPunchLocation(here.lat, here.lng, 100);
+      expect(st.data.store!.punchLat, 35.0);
+      expect(st.data.store!.punchRadius, 100);
+      final far = await server.punchAsStaff(tok, {'kind': 'in', 'lat': 35.01, 'lng': 139.0, 'accuracy': 10});
+      expect(far['ok'], isFalse);
+      expect(far['error'], 'too_far');
+      expect((await server.punchAsStaff(tok, {'kind': 'in', 'lat': 35.0003, 'lng': 139.0, 'accuracy': 10}))['ok'], isTrue);
+      expect(await sync.pullPunches(), 1);
+      expect(st.data.records.length, 1);
+      expect(st.data.records.first.staffId, yasu.id);
+      expect(st.data.records.first.outAt, isNull);
+      expect(await sync.pullPunches(), 0, reason: '取り込み済みは、もう来ない');
+      expect((await server.punchAsStaff(tok, {'kind': 'out', 'lat': 35.0003, 'lng': 139.0, 'accuracy': 10}))['ok'], isTrue);
+      expect(await sync.pullPunches(), 1);
+      expect(st.data.records.length, 1);
+      expect(st.data.records.first.outAt, isNotNull);
+      // QRコード（GPSなし）
+      final url = await sync.createQr();
+      expect(url.path, startsWith('/q/'));
+      expect(st.data.qrToken, isNotNull);
+      final qrTok = url.pathSegments.last;
+      expect((await server.punchAsStaff(tok, {'kind': 'in', 'qr': qrTok}))['ok'], isTrue);
+      expect(await sync.pullPunches(), 1);
+      expect(st.data.records.length, 2);
+      // QRを作り直すと、古いQRは使えない
+      await sync.createQr();
+      expect((await server.punchAsStaff(tok, {'kind': 'out', 'qr': qrTok}))['ok'], isFalse);
+      // やめる
+      await sync.disableQr();
+      await sync.disablePunchLocation();
+      expect(st.data.qrToken, isNull);
+      expect(st.data.store!.punchLat, isNull);
+      // 保存データに、スタッフの位置は入らない（お店の場所だけ）
+      expect(jsonOfData(st), isNot(contains('accuracy')));
+    });
+
     test('通信できないとき（サーバーが止まっている）は、日本語の説明で失敗する', () async {
       final c = ServerClient(Uri.parse('http://127.0.0.1:9'), 'a' * 43, allowHttp: true, timeout: const Duration(seconds: 3));
       await expectLater(c.connect(), throwsA(predicate<ServerException>((e) => e.message.contains('つながりません'))));

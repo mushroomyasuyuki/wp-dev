@@ -175,6 +175,45 @@ class ServerClient {
     await _call('DELETE', '/api/v1/staff/$staffId');
   }
 
+  /// お店の場所と、打刻できる距離（GPSでの打刻）を送る。lat が null なら、GPSでの打刻をやめる。
+  Future<void> putPunchLocation({double? lat, double? lng, int? radius}) async {
+    await _call('PUT', '/api/v1/store/punch', lat == null ? {'enabled': false} : {'lat': lat, 'lng': lng, 'radius': radius});
+  }
+
+  /// お店に貼るQRコードの、秘密の文字列を作る（作り直すと、古いQRは使えなくなる）。
+  Future<String> createQr() async {
+    final r = await _call('POST', '/api/v1/store/qr', {});
+    final t = r['token'];
+    if (t is! String || !isValidServerKey(t)) throw ServerException('サーバーからの返事が正しくありません。');
+    return t;
+  }
+
+  Future<void> disableQr() async {
+    await _call('POST', '/api/v1/store/qr', {'enabled': false});
+  }
+
+  /// QRコードに入れるURL。
+  Uri qrLink(String token) => base.replace(path: '${base.path}/q/$token');
+
+  /// スタッフのページで押された、まだ取り込んでいない打刻。
+  Future<List<WebPunch>> getPunches() async {
+    final r = await _call('GET', '/api/v1/punches');
+    final out = <WebPunch>[];
+    for (final e in (r['punches'] as List?) ?? const []) {
+      if (e is! Map) continue;
+      final id = e['id'];
+      final at = DateTime.tryParse('${e['at']}');
+      final kind = e['kind'];
+      if (id is int && at != null && (kind == 'in' || kind == 'out')) out.add(WebPunch(id: id, staffId: '${e['staff']}', isIn: kind == 'in', at: at.toLocal()));
+    }
+    return out;
+  }
+
+  Future<void> ackPunches(List<int> ids) async {
+    if (ids.isEmpty) return;
+    await _call('POST', '/api/v1/punches/ack', {'ids': ids});
+  }
+
   Future<void> putPeriod(
     String periodId, {
     required int year,
@@ -233,4 +272,13 @@ class SubmittedAvailability {
   final String staffId;
   final Map<int, int> days; // 日 → 1=○ 2=△ 3=×
   final String note;
+}
+
+/// スタッフのページで押された打刻。
+class WebPunch {
+  WebPunch({required this.id, required this.staffId, required this.isIn, required this.at});
+  final int id;
+  final String staffId;
+  final bool isIn; // true=出勤、false=退勤
+  final DateTime at;
 }

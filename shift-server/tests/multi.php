@@ -20,7 +20,7 @@ file_put_contents($tmp . '/app/config.php', '<?php return ' . var_export([
 
 $pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
-foreach (['availability', 'submissions', 'periods', 'staff', 'stores', 'organizations', 'rate_limits'] as $t) {
+foreach (['punches', 'availability', 'submissions', 'periods', 'staff', 'stores', 'organizations', 'rate_limits'] as $t) {
     $pdo->exec("DROP TABLE IF EXISTS $t");
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
@@ -251,6 +251,64 @@ $before = $pdo->query("SELECT last_seen_at FROM stores WHERE name = 'A店'")->fe
 $pdo->exec("UPDATE stores SET last_seen_at = DATE_SUB(NOW(), INTERVAL 5 DAY) WHERE name = 'A店'");
 http('POST', '/api/v1/connect', null, $auth($newA));
 check('つながるたびに、最終接続日が新しくなる', strtotime((string) $pdo->query("SELECT last_seen_at FROM stores WHERE name = 'A店'")->fetchColumn()) > time() - 3600);
+
+echo "== 確定シフトを上に・タイムカード（GPS・QRコード） ==\n";
+$page = http('GET', '/s/' . $tx['x1'])['body'];
+check('確定したシフトが、希望の入力より上に出る', ($a = strpos($page, '月のシフト（確定）')) !== false && ($b = strpos($page, '月分の希望を入力')) !== false && $a < $b);
+check('打刻を使っていないお店には、タイムカードが出ない', !str_contains($page, 'id="punch"'));
+$gpsBody = fn (array $o = []) => $o + ['kind' => 'in', 'lat' => 35.0005, 'lng' => 139.0, 'accuracy' => 20];
+$pun = fn (string $t, array $b) => http('POST', '/s/' . $t . '/punch', $b);
+check('打刻を使っていないお店は、GPSの打刻が 403', ($r = $pun($tx['x1'], $gpsBody()))['status'] === 403 && ($r['json']['error'] ?? '') === 'punch_disabled', $r['body']);
+check('お店の場所が不正（緯度が範囲外）なら 400', http('PUT', '/api/v1/store/punch', ['lat' => 95, 'lng' => 139, 'radius' => 200], $auth($newA))['status'] === 400);
+check('距離が不正（10m）なら 400', http('PUT', '/api/v1/store/punch', ['lat' => 35, 'lng' => 139, 'radius' => 10], $auth($newA))['status'] === 400);
+check('お店の場所と距離（200m）を登録できる', http('PUT', '/api/v1/store/punch', ['lat' => 35.0, 'lng' => 139.0, 'radius' => 200], $auth($newA))['status'] === 200);
+check('ページにタイムカードが出る', str_contains(http('GET', '/s/' . $tx['x1'])['body'], 'id="punch"'));
+check('お店から遠い（約11km）と 403 too_far', ($r = $pun($tx['x1'], $gpsBody(['lat' => 35.1])))['status'] === 403 && ($r['json']['error'] ?? '') === 'too_far', $r['body']);
+check('位置の精度が低い（600m）と 409', $pun($tx['x1'], $gpsBody(['accuracy' => 600]))['status'] === 409);
+check('位置がないと 400', $pun($tx['x1'], ['kind' => 'in'])['status'] === 400);
+check('出勤か退勤かが不正だと 400', $pun($tx['x1'], $gpsBody(['kind' => 'x']))['status'] === 400);
+check('不正なトークンは 404', http('POST', '/s/' . str_repeat('A', 43) . '/punch', $gpsBody())['status'] === 404);
+check('近く（約55m）なら、出勤できる', ($r = $pun($tx['x1'], $gpsBody()))['status'] === 200 && ($r['json']['kind'] ?? '') === 'in', $r['body']);
+check('出勤中に、もう一度出勤は 409', $pun($tx['x1'], $gpsBody())['status'] === 409);
+check('打刻の状態：出勤中', (http('GET', '/s/' . $tx['x1'] . '/punch')['json']['working'] ?? false) === true);
+check('退勤できる', $pun($tx['x1'], $gpsBody(['kind' => 'out']))['status'] === 200);
+check('退勤中に、もう一度退勤は 409', $pun($tx['x1'], $gpsBody(['kind' => 'out']))['status'] === 409);
+check('位置は、データベースに保存されない', (int) $pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'punches' AND COLUMN_NAME IN ('lat','lng','latitude','longitude','accuracy')")->fetchColumn() === 0);
+$r = http('GET', '/api/v1/punches', null, $auth($newA));
+check('店長が、打刻を取り込める（出勤・退勤の2件、日本時間つき）', count($r['json']['punches'] ?? []) === 2 && ($r['json']['punches'][0]['kind'] ?? '') === 'in' && ($r['json']['punches'][1]['kind'] ?? '') === 'out' && str_contains($r['json']['punches'][0]['at'], '+09:00') && ($r['json']['punches'][0]['staff'] ?? '') === 'x1', $r['body']);
+cli('org:update', '1', '--max-stores=5');
+[$c, $o] = cli('store:add', '1', 'X店');
+$keyX = keyFrom($o);
+$rx = http('GET', '/api/v1/punches', null, $auth($keyX));
+check('ほかのお店からは、見えない', $rx['status'] === 200 && count($rx['json']['punches'] ?? [1]) === 0, $o . $rx['body']);
+$ids = array_column($r['json']['punches'], 'id');
+http('POST', '/api/v1/punches/ack', ['ids' => $ids], $auth($keyX));
+check('ほかのお店が、取り込み済みにはできない', count(http('GET', '/api/v1/punches', null, $auth($newA))['json']['punches'] ?? []) === 2);
+check('取り込み済みにできる', http('POST', '/api/v1/punches/ack', ['ids' => $ids], $auth($newA))['status'] === 200 && count(http('GET', '/api/v1/punches', null, $auth($newA))['json']['punches'] ?? [1]) === 0);
+check('不正な指定は 400', http('POST', '/api/v1/punches/ack', ['ids' => 'x'], $auth($newA))['status'] === 400);
+$pdo->exec("UPDATE punches SET pulled_at = DATE_SUB(NOW(), INTERVAL 4 DAY)");
+cli('cleanup');
+check('取り込み済みの打刻は、3日たつと消える', (int) $pdo->query('SELECT COUNT(*) FROM punches')->fetchColumn() === 0);
+check('GPSの打刻をやめられる', http('PUT', '/api/v1/store/punch', ['enabled' => false], $auth($newA))['status'] === 200 && $pun($tx['x1'], $gpsBody())['status'] === 403);
+
+echo "== QRコードでの打刻（GPSなし） ==\n";
+$r = http('POST', '/api/v1/store/qr', [], $auth($newA));
+$qr = $r['json']['token'] ?? '';
+check('QRコードの秘密の文字列を作れる', $r['status'] === 200 && strlen($qr) === 43, $r['body']);
+check('文字列は、平文では保存されない', (int) $pdo->query("SELECT COUNT(*) FROM stores WHERE qr_hash = '$qr'")->fetchColumn() === 0);
+$r = http('GET', '/q/' . $qr);
+check('QRのページが開く（お店の名前が出る。スタッフの名前は出ない）', $r['status'] === 200 && str_contains($r['body'], 'A店') && !str_contains($r['body'], 'ゆう') && str_contains($r['body'], 'data-qr="' . $qr . '"'));
+check('でたらめなQRは 404', http('GET', '/q/' . str_repeat('B', 43))['status'] === 404);
+check('QRで、GPSなしに、出勤できる', ($r = $pun($tx['x1'], ['kind' => 'in', 'qr' => $qr]))['status'] === 200, $r['body']);
+check('QRで、退勤できる', $pun($tx['x1'], ['kind' => 'out', 'qr' => $qr])['status'] === 200);
+check('まちがったQRは 403', ($r = $pun($tx['x1'], ['kind' => 'in', 'qr' => str_repeat('C', 43)]))['status'] === 403 && ($r['json']['error'] ?? '') === 'qr_invalid');
+check('QRでも、他人のリンクなしには打刻できない', http('POST', '/s/' . str_repeat('A', 43) . '/punch', ['kind' => 'in', 'qr' => $qr])['status'] === 404);
+check('QRの打刻にも、取り込みの対象になる（via=qr）', (int) $pdo->query("SELECT COUNT(*) FROM punches WHERE via = 'qr'")->fetchColumn() === 2);
+$r2 = http('POST', '/api/v1/store/qr', [], $auth($newA));
+check('QRを作り直すと、古いQRは使えなくなる', $r2['status'] === 200 && http('GET', '/q/' . $qr)['status'] === 404 && $pun($tx['x1'], ['kind' => 'in', 'qr' => $qr])['status'] === 403);
+check('新しいQRは使える', $pun($tx['x1'], ['kind' => 'in', 'qr' => $r2['json']['token']])['status'] === 200);
+http('POST', '/api/v1/store/qr', ['enabled' => false], $auth($newA));
+check('QRをやめると、使えない', http('GET', '/q/' . $r2['json']['token'])['status'] === 404);
 
 echo "== ウェブからの管理コマンド ==\n";
 check('/bin/admin.php は、ウェブから開けない', in_array(http('GET', '/bin/admin.php')['status'], [404, 403], true));

@@ -95,6 +95,10 @@ switch ($cmd) {
             $pdo->exec('ALTER TABLE stores ADD CONSTRAINT fk_stores_org FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE');
         }
         foreach ([['stores', 'last_seen_at', 'ALTER TABLE stores ADD COLUMN last_seen_at DATETIME NULL AFTER created_at'],
+                  ['stores', 'punch_lat', 'ALTER TABLE stores ADD COLUMN punch_lat DOUBLE NULL'],
+                  ['stores', 'punch_lng', 'ALTER TABLE stores ADD COLUMN punch_lng DOUBLE NULL'],
+                  ['stores', 'punch_radius', 'ALTER TABLE stores ADD COLUMN punch_radius SMALLINT UNSIGNED NULL'],
+                  ['stores', 'qr_hash', 'ALTER TABLE stores ADD COLUMN qr_hash CHAR(64) NULL'],
                   ['periods', 'start_date', 'ALTER TABLE periods ADD COLUMN start_date DATE NULL AFTER month'],
                   ['periods', 'end_date', 'ALTER TABLE periods ADD COLUMN end_date DATE NULL AFTER start_date']] as [$tbl, $col, $ddl]) {
             $c = $pdo->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
@@ -210,7 +214,8 @@ switch ($cmd) {
 
     case 'cleanup':
         $n = ShiftServer\purgeInactiveStores();
-        echo "つながっていないお店を $n 件、消しました。\n";
+        $m = ShiftServer\purgePulledPunches();
+        echo "つながっていないお店を $n 件、取り込み済みの打刻を $m 件、消しました。\n";
         break;
 
     case 'store:delete':

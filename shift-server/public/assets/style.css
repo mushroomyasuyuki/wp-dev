@@ -46,3 +46,4 @@ details.all{margin-top:12px}summary{cursor:pointer;min-height:44px;display:flex;
 .table-scroll{overflow-x:auto}table{border-collapse:collapse;font-size:12px}
 th,td{border:1px solid var(--line);padding:4px 6px;text-align:center;white-space:nowrap}td.closed{background:var(--line)}tr.me th,tr.me td{outline:2px solid var(--accent)}
 .key{font:700 15px/1.6 ui-monospace,monospace;word-break:break-all;background:var(--accent-soft);padding:12px;border-radius:10px;user-select:all}
+[hidden]{display:none!important}

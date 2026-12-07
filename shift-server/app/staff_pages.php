@@ -330,12 +330,14 @@ function handleStaffPage(string $token): never
 
     $body = '<main class="wrap"><header><p class="muted">' . h((string) $staff['store_name']) . '</p><h1>' . h((string) $staff['name']) . 'さんのページ</h1></header>';
     $any = false;
-    foreach ($coll->fetchAll() as $p) {
-        $body .= renderAvailability($staff, $p);
-        $any = true;
-    }
+    $body .= renderPunchCard($staff);
+    // 確定したシフトを、いちばん上に出す（希望の入力は、その下）。
     foreach ($pub->fetchAll() as $p) {
         $body .= renderSchedule($staff, $p);
+        $any = true;
+    }
+    foreach ($coll->fetchAll() as $p) {
+        $body .= renderAvailability($staff, $p);
         $any = true;
     }
     if (!$any) {
@@ -420,4 +422,156 @@ function handleStaffSubmit(string $token): never
         throw $e;
     }
     json(200, ['ok' => true, 'saved' => count($rows)]);
+}
+
+
+/** @return array<string,mixed> お店の、打刻の設定 */
+function storePunchSettings(int $storeId): array
+{
+    $st = db()->prepare('SELECT name, punch_lat, punch_lng, punch_radius, qr_hash FROM stores WHERE id = ?');
+    $st->execute([$storeId]);
+    return $st->fetch() ?: [];
+}
+
+/** そのスタッフの、いちばん新しい打刻（なければ null）。 @return array{kind:string,at:string}|null */
+function lastPunch(int $staffId): ?array
+{
+    $st = db()->prepare('SELECT kind, at FROM punches WHERE staff_id = ? ORDER BY id DESC LIMIT 1');
+    $st->execute([$staffId]);
+    $r = $st->fetch();
+    return $r ?: null;
+}
+
+/** タイムカード（GPSでの打刻）。お店が、GPSの打刻を使っているときだけ出す。 */
+function renderPunchCard(array $staff): string
+{
+    $s = storePunchSettings((int) $staff['store_id']);
+    if (($s['punch_radius'] ?? null) === null) {
+        return '';
+    }
+    $last = lastPunch((int) $staff['id']);
+    $working = $last !== null && $last['kind'] === 'in';
+    $html = '<section class="card" id="punch" data-mode="gps" data-working="' . ($working ? '1' : '0') . '">';
+    $html .= '<h2>タイムカード</h2>';
+    $html .= '<p class="muted" id="punch-state">' . ($working ? '出勤中です（' . h(substr((string) $last['at'], 11, 5)) . '〜）' : 'いまは、退勤しています。') . '</p>';
+    $html .= '<button type="button" class="btn primary" data-action="punch">' . ($working ? '退勤する' : '出勤する') . '</button>';
+    $html .= '<p class="muted small">お店の近くで押してください。位置情報の許可を聞かれたら「許可」を選んでください（位置は保存しません。お店の近くかを調べるだけです）。</p>';
+    $html .= '<p id="punch-msg" class="msg" role="status" aria-live="polite"></p></section>';
+    return $html;
+}
+
+/** 打刻の状態（QRコードのページが、本人を確かめるのに使う）。 */
+function handleStaffPunchState(string $token): never
+{
+    $ip = clientIp();
+    if (rateLimited('punch-state:' . $ip, 200, 600)) {
+        throw new HttpError(429, '少したってから、もう一度お試しください。', 'rate_limited');
+    }
+    $staff = findStaffByToken($token);
+    if (!$staff) {
+        rateLimited('page-miss:' . $ip, 1000, 600);
+        throw new HttpError(404, 'このリンクは使えなくなっています。', 'not_found');
+    }
+    $last = lastPunch((int) $staff['id']);
+    json(200, ['ok' => true, 'name' => (string) $staff['name'], 'working' => $last !== null && $last['kind'] === 'in', 'since' => $last !== null && $last['kind'] === 'in' ? substr((string) $last['at'], 11, 5) : null]);
+}
+
+/** スタッフのページからの打刻（GPS、または、お店のQRコード）。 */
+function handleStaffPunch(string $token): never
+{
+    $ip = clientIp();
+    if (rateLimited('punch:' . $ip, 120, 600)) {
+        throw new HttpError(429, '少したってから、もう一度お試しください。', 'rate_limited');
+    }
+    $staff = findStaffByToken($token);
+    if (!$staff) {
+        rateLimited('page-miss:' . $ip, 1000, 600);
+        throw new HttpError(404, 'このリンクは使えなくなっています。', 'not_found');
+    }
+    if (rateLimited('punch-token:' . $token, 30, 600)) {
+        throw new HttpError(429, '少したってから、もう一度お試しください。', 'rate_limited');
+    }
+    $origin = (string) ($_SERVER['HTTP_ORIGIN'] ?? '');
+    if ($origin !== '') {
+        $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+        if (parse_url($origin, PHP_URL_HOST) !== preg_replace('/:\d+$/', '', $host)) {
+            throw new HttpError(403, '送信元がちがいます。', 'forbidden');
+        }
+    }
+    $b = readJsonBody();
+    $kind = $b['kind'] ?? null;
+    if ($kind !== 'in' && $kind !== 'out') {
+        throw new HttpError(400, '出勤か退勤かが、正しくありません。', 'bad_request');
+    }
+    $s = storePunchSettings((int) $staff['store_id']);
+    $via = 'gps';
+    $qr = $b['qr'] ?? null;
+    if ($qr !== null) {
+        // お店のQRコード：GPSは、見ない。
+        if (!is_string($qr) || !isValidToken($qr) || ($s['qr_hash'] ?? null) === null || !hash_equals((string) $s['qr_hash'], hashToken($qr))) {
+            rateLimited('qr-miss:' . $ip, 20, 600);
+            throw new HttpError(403, 'このQRコードは、使えなくなっています。お店の人に、確認してください。', 'qr_invalid');
+        }
+        $via = 'qr';
+    } else {
+        if (($s['punch_radius'] ?? null) === null) {
+            throw new HttpError(403, 'このお店は、スタッフのページでの打刻を使っていません。', 'punch_disabled');
+        }
+        $lat = $b['lat'] ?? null;
+        $lng = $b['lng'] ?? null;
+        $acc = $b['accuracy'] ?? null;
+        if (!(is_int($lat) || is_float($lat)) || !(is_int($lng) || is_float($lng)) || $lat < -90 || $lat > 90 || $lng < -180 || $lng > 180) {
+            throw new HttpError(400, '位置情報が、受け取れませんでした。位置情報の許可を、確かめてください。', 'no_location');
+        }
+        if (!(is_int($acc) || is_float($acc)) || $acc < 0 || $acc > 500) {
+            throw new HttpError(409, '位置の精度が低くて、場所を確かめられません。窓の近くなどで、もう一度お試しください。', 'low_accuracy');
+        }
+        $d = distanceMeters((float) $lat, (float) $lng, (float) $s['punch_lat'], (float) $s['punch_lng']);
+        if ($d > (int) $s['punch_radius']) {
+            throw new HttpError(403, 'お店から離れているため、打刻できません。お店の近くで、もう一度押してください。', 'too_far');
+        }
+    }
+    $last = lastPunch((int) $staff['id']);
+    $working = $last !== null && $last['kind'] === 'in';
+    $stale = $working && strtotime((string) $last['at'] . ' ' . TZ) < time() - 16 * 3600; // 退勤を押し忘れたまま、翌日になった
+    if ($kind === 'in' && $working && !$stale) {
+        throw new HttpError(409, 'すでに出勤中です。', 'already_in');
+    }
+    if ($kind === 'out' && !$working) {
+        throw new HttpError(409, 'まだ出勤していません。', 'not_in');
+    }
+    db()->prepare('INSERT INTO punches (staff_id, kind, via, at) VALUES (?, ?, ?, ?)')->execute([(int) $staff['id'], $kind, $via, nowSql()]);
+    json(200, ['ok' => true, 'kind' => $kind, 'time' => now()->format('H:i'), 'name' => (string) $staff['name']]);
+}
+
+/** お店に貼るQRコードを読み込んだときのページ。本人は、スマホに覚えさせた専用リンクで確かめる（名前の一覧は出さない）。 */
+function handleQrPage(string $qr): never
+{
+    $ip = clientIp();
+    if (rateLimited('qr-page:' . $ip, 200, 600)) {
+        http_response_code(429);
+        securityHeaders(true);
+        echo pageShell('しばらくお待ちください', '<main class="wrap"><p>アクセスが多すぎます。少したってから、もう一度開いてください。</p></main>');
+        exit;
+    }
+    $st = db()->prepare('SELECT id, name FROM stores WHERE qr_hash = ?');
+    $st->execute([hashToken($qr)]);
+    $store = isValidToken($qr) ? $st->fetch() : false;
+    if (!$store) {
+        if (rateLimited('qr-miss:' . $ip, 20, 600)) {
+            http_response_code(429);
+            exit;
+        }
+        notFoundPage();
+    }
+    $body = '<main class="wrap"><header><p class="muted">' . h((string) $store['name']) . '</p><h1>タイムカード</h1></header>'
+        . '<section class="card" id="qr" data-qr="' . h($qr) . '">'
+        . '<p id="qr-state" class="muted">確認しています…</p>'
+        . '<button type="button" class="btn primary" data-action="qr-punch" hidden></button>'
+        . '<p id="punch-msg" class="msg" role="status" aria-live="polite"></p></section>'
+        . '<p class="muted small foot">はじめて使うときは、先に、お店からもらった、自分専用のページ（リンク）を、このスマホで一度、開いてください。</p></main>';
+    securityHeaders(true);
+    header('Content-Type: text/html; charset=utf-8');
+    echo pageShell('タイムカード', $body);
+    exit;
 }
