@@ -147,7 +147,7 @@ sudo mariadb -e "DROP DATABASE shiftrestore"
 3. 古いアプリ（v0.3.7 まで）は、これまでどおり動く（`startDate` を送らないと、ふつうの月として扱う）。
 
 **お店の自動登録**（アプリが、はじめてスタッフにリンクを送るときに、同意を得て、自動でお店を作る）
-1. 受け皿の組織を作る：`php bin/admin.php org:create "自動登録" --max-stores=60000 --max-staff=100`（出てきた組織IDを控える）
+1. 受け皿の組織を作る：`php bin/admin.php org:create "自動登録" --max-stores=1 --max-staff=100`（自動登録は、お店の数の上限を見ないので、1でよい）（出てきた組織IDを控える）
 2. `config.php` に `'self_register_org_id' => （その組織ID）,` を足す。
 3. 悪用の対策：同じIPからは、1日5件まで。全体では、1日300件まで（`self_register_per_day` で変えられる）。受け皿の組織を止める（`org:update <ID> --status=suspended`）と、新しい登録は止まる。
 4. 作ったお店のキーは、サーバーに保存されない（ハッシュだけ）。キーは、アプリの端末の中だけにある。

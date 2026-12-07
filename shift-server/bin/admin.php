@@ -53,7 +53,7 @@ function intOpt(array $opt, string $k, int $min, int $max): ?int
         return null;
     }
     if (!preg_match('/^\d{1,5}$/', $opt[$k]) || (int) $opt[$k] < $min || (int) $opt[$k] > $max) {
-        fail("--$k は $min〜$max の整数にしてください。");
+        fail("--$k は {$min}〜{$max} の整数にしてください。");
     }
     return (int) $opt[$k];
 }
