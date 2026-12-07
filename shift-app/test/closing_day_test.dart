@@ -291,4 +291,29 @@ void main() {
     expect(st.sync.connected, isFalse);
     expect(st.serverKey, isNull);
   });
+
+  testWidgets('つながっているとき：スタッフごとの「リンクを送る」ボタンが、名前の横に、はっきり出る（幅の狭いスマホでも）', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625; // 幅 約411dp
+    addTearDown(tester.view.reset);
+    final st = await newState(DateTime(2026, 12, 7), closing: 20, before: 5);
+    st.data.punchMode = false;
+    st.data.serverUrl = 'https://shift.example.jp';
+    st.serverKey = 'k' * 43;
+    for (final s in st.data.staff) {
+      st.data.staffTokens[s.id] = 't' * 43;
+    }
+    final p = st.currentPeriod();
+    p.status = PeriodStatus.published; // 画面を開いても、通信しない
+    await tester.pumpWidget(AppScope(state: st, child: const ShiftApp()));
+    await tester.pumpAndSettle();
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => const AvailabilityScreen()));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('リンクを送る'), findsNWidgets(st.data.activeStaff.length));
+    final name = find.text(st.data.activeStaff.first.name).first;
+    expect(tester.getSize(name).width, greaterThan(30), reason: '名前が縦に潰れない');
+    final btn = find.text('リンクを送る').first;
+    expect(tester.getRect(btn).right, lessThanOrEqualTo(411));
+  });
 }

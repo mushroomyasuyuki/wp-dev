@@ -258,14 +258,12 @@ class _ServerPanelState extends State<_ServerPanel> {
               Text(busy ? 'リンクを準備しています…' : 'リンクがまだありません。スタッフを登録してください。', style: const TextStyle(fontSize: 12, color: C.muted))
             else
               for (final s in links)
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(s.name),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
+                Row(
                     children: [
+                      Expanded(child: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14))),
                       FilledButton.tonalIcon(
+                        // アプリ共通のボタンは、横いっぱいに広がる設定なので、横に並べるときは、幅を決め直す。
+                        style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
                         icon: const Icon(Icons.send, size: 18),
                         label: const Text('リンクを送る'),
                         onPressed: () {
@@ -290,7 +288,6 @@ class _ServerPanelState extends State<_ServerPanel> {
                       ),
                     ],
                   ),
-                ),
             if (error != null) ...[const SizedBox(height: 8), Notice(error!, kind: NoticeKind.bad)],
             if (info != null) ...[const SizedBox(height: 8), Notice(info!, kind: NoticeKind.ok)],
           ],
