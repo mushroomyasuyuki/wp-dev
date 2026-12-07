@@ -25,7 +25,7 @@ class DayEditScreen extends StatelessWidget {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${p.month}月$day日（${weekdayLabels[wd]}）'),
+            Text('${p.date(day).month}月${p.date(day).day}日（${weekdayLabels[wd]}）'),
             Text('入る人 $totalFilled / 必要 $totalNeed名', style: const TextStyle(fontSize: 12, color: C.muted, fontWeight: FontWeight.w400)),
           ],
         ),

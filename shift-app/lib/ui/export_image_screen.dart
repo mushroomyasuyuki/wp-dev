@@ -160,7 +160,7 @@ class _CalendarSheet extends StatelessWidget {
           children: [
             Row(
               children: [
-                Text('$day', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: dateTextColor(date))),
+                Text(p.dayText(day), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: dateTextColor(date))),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
@@ -262,7 +262,7 @@ class _TableSheet extends StatelessWidget {
     const headH = 38.0;
     final staff = d.staff.where((s) => s.active || p.assignments.any((a) => a.staffId == s.id)).toList();
     final byKey = {for (final a in p.assignments) '${a.staffId}_${a.day}': a};
-    final width = nameW + cellW * p.daysInMonth + 16;
+    final width = nameW + cellW * p.length + 16;
 
     Widget box(Widget child, {Color bg = Colors.white, double w = cellW, double h = rowH}) => Container(
           width: w,
@@ -284,7 +284,7 @@ class _TableSheet extends StatelessWidget {
           const SizedBox(height: 6),
           Row(children: [
             box(const Text('名前', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)), w: nameW, h: headH, bg: C.soft),
-            for (var day = 1; day <= p.daysInMonth; day++)
+            for (var day = 1; day <= p.length; day++)
               () {
                 final date = p.date(day);
                 final wd = date.weekday;
@@ -293,7 +293,7 @@ class _TableSheet extends StatelessWidget {
                   Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Text('$day', style: TextStyle(fontSize: 11, height: 1.2, color: color)),
+                      Text(p.dayText(day), style: TextStyle(fontSize: 11, height: 1.2, color: color)),
                       Text(weekdayLabels[wd]!, style: TextStyle(fontSize: 10, height: 1.2, color: color, fontWeight: color != C.ink ? FontWeight.w700 : FontWeight.w400)),
                     ],
                   ),
@@ -305,7 +305,7 @@ class _TableSheet extends StatelessWidget {
           for (final s in staff)
             Row(children: [
               box(Text(s.name, style: const TextStyle(fontSize: 11), overflow: TextOverflow.ellipsis), w: nameW),
-              for (var day = 1; day <= p.daysInMonth; day++)
+              for (var day = 1; day <= p.length; day++)
                 () {
                   if (isClosed(d, p, day)) return box(const SizedBox.shrink(), bg: C.soft);
                   final a = byKey['${s.id}_$day'];

@@ -156,7 +156,7 @@ class SectionLabel extends StatelessWidget {
 /// 日曜はじまりの月カレンダーの並び（空欄は null）。
 List<int?> monthCells(Period p) {
   final first = p.date(1).weekday % 7; // 日曜=0
-  final cells = <int?>[for (var i = 0; i < first; i++) null, for (var d = 1; d <= p.daysInMonth; d++) d];
+  final cells = <int?>[for (var i = 0; i < first; i++) null, for (var d = 1; d <= p.length; d++) d];
   while (cells.length % 7 != 0) {
     cells.add(null);
   }

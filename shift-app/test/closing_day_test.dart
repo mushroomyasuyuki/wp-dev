@@ -1,0 +1,273 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shift_app/app_state.dart';
+import 'package:shift_app/attendance.dart';
+import 'package:shift_app/main.dart';
+import 'package:shift_app/models.dart';
+import 'package:shift_app/scheduler.dart';
+import 'package:shift_app/server_sync.dart';
+import 'package:shift_app/templates.dart';
+import 'package:shift_app/ui/attendance_screen.dart';
+import 'package:shift_app/ui/availability_screen.dart';
+import 'package:shift_app/ui/common.dart';
+import 'package:shift_app/ui/daily_requirements_screen.dart';
+import 'package:shift_app/ui/day_edit_screen.dart';
+import 'package:shift_app/ui/export_image_screen.dart';
+import 'package:shift_app/ui/result_screen.dart';
+import 'package:shift_app/ui/settings_screen.dart';
+
+Future<AppState> newState(DateTime now, {int closing = 0, int? before}) async {
+  SharedPreferences.setMockInitialValues({});
+  final st = AppState()..keyStore = MemoryKeyStore();
+  st.clock = () => now;
+  await st.load();
+  applyTemplate(st.data, templates.first, 'テスト食堂');
+  st.data.store!.closingDay = closing;
+  st.data.store!.deadlineDaysBefore = before;
+  for (var i = 0; i < 10; i++) {
+    st.data.staff.add(Staff(id: st.data.newId('s'), name: 'スタッフ$i', maxConsecutive: 5));
+  }
+  return st;
+}
+
+String ymd(DateTime d) => '${d.year}-${d.month}-${d.day}';
+
+void main() {
+  group('期間の日付', () {
+    test('末日締め（今まで通り）：月の1日〜末日', () {
+      expect(periodRange(0, 2027, 2), (DateTime(2027, 2, 1), DateTime(2027, 2, 28)));
+      expect(periodRange(0, 2028, 2).$2, DateTime(2028, 2, 29), reason: 'うるう年');
+    });
+
+    test('20日締め：前月21日〜当月20日。終わる月の名前で呼ぶ', () {
+      final r = periodRange(20, 2027, 1);
+      expect(r, (DateTime(2026, 12, 21), DateTime(2027, 1, 20)));
+    });
+
+    test('28日締めの2月：1/29〜2/28', () {
+      expect(periodRange(28, 2027, 2), (DateTime(2027, 1, 29), DateTime(2027, 2, 28)));
+    });
+
+    test('今日を含む期間の、終わる月', () {
+      expect(periodLabelOf(20, DateTime(2026, 12, 20)), (2026, 12));
+      expect(periodLabelOf(20, DateTime(2026, 12, 21)), (2027, 1));
+      expect(periodLabelOf(20, DateTime(2026, 12, 31)), (2027, 1));
+      expect(periodLabelOf(20, DateTime(2027, 1, 20)), (2027, 1));
+      expect(periodLabelOf(0, DateTime(2026, 12, 31)), (2026, 12));
+      expect(periodLabelOf(0, DateTime(2027, 1, 1)), (2027, 1));
+    });
+
+    test('Period：日数、day日目の日付、日付から何日目か、表示', () {
+      final p = Period(id: 'p', year: 2027, month: 1, closingDay: 20);
+      expect(p.length, 31);
+      expect(ymd(p.date(1)), '2026-12-21');
+      expect(ymd(p.date(11)), '2026-12-31');
+      expect(ymd(p.date(12)), '2027-1-1');
+      expect(ymd(p.date(31)), '2027-1-20');
+      expect(p.indexOf(DateTime(2027, 1, 1)), 12);
+      expect(p.indexOf(DateTime(2026, 12, 21)), 1);
+      expect(p.indexOf(DateTime(2026, 12, 20)), isNull);
+      expect(p.indexOf(DateTime(2027, 1, 21)), isNull);
+      expect(p.dayText(1), '12/21');
+      expect(p.dayText(2), '22');
+      expect(p.dayText(12), '1/1');
+      expect(p.dayText(13), '2');
+      expect(p.shortLabel, '1月分（12/21〜1/20）');
+      expect(p.supportsServer, isFalse);
+      final m = Period(id: 'q', year: 2027, month: 1);
+      expect(m.length, 31);
+      expect(m.dayText(5), '5');
+      expect(m.shortLabel, '1月');
+      expect(m.supportsServer, isTrue);
+    });
+
+    test('保存して読み込んでも残る。古いデータ（項目なし）は、末日締めになる', () {
+      final st = Store(name: 'a', industry: 'b', closedWeekdays: {3}, openMin: 540, closeMin: 1320, closingDay: 15, deadlineDaysBefore: 3);
+      final back = Store.fromJson(jsonDecode(jsonEncode(st.toJson())) as Map<String, dynamic>);
+      expect(back.closingDay, 15);
+      expect(back.deadlineDaysBefore, 3);
+      final old = st.toJson()..remove('closingDay')..remove('deadlineDaysBefore');
+      final o = Store.fromJson(old);
+      expect(o.closingDay, 0);
+      expect(o.deadlineDaysBefore, isNull);
+      final p = Period(id: 'p', year: 2027, month: 1, closingDay: 20)..deadlineAuto = true;
+      final pb = Period.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>);
+      expect((pb.closingDay, pb.deadlineAuto), (20, true));
+      final oldP = p.toJson()..remove('closingDay')..remove('deadlineAuto');
+      expect(Period.fromJson(oldP).closingDay, 0);
+    });
+  });
+
+  group('次の期間と、提出期限の自動入力', () {
+    test('末日締め：今まで通り、来月', () async {
+      final st = await newState(DateTime(2026, 12, 7));
+      final p = st.currentPeriod();
+      expect((p.year, p.month, p.closingDay), (2027, 1, 0));
+      expect(p.deadline, isNull, reason: '設定がなければ、自動では入れない');
+    });
+
+    test('20日締め：12/7 なら 12/21〜1/20（1月分）、12/25 なら 1/21〜2/20（2月分）', () async {
+      var st = await newState(DateTime(2026, 12, 7), closing: 20);
+      var p = st.currentPeriod();
+      expect((p.year, p.month, p.closingDay), (2027, 1, 20));
+      expect(ymd(p.start), '2026-12-21');
+      st = await newState(DateTime(2026, 12, 25), closing: 20);
+      p = st.currentPeriod();
+      expect((p.year, p.month), (2027, 2));
+      expect(ymd(p.start), '2027-1-21');
+    });
+
+    test('提出期限：20日締めの5日前 → 12/15。もう過ぎていれば入れない', () async {
+      var st = await newState(DateTime(2026, 12, 7), closing: 20, before: 5);
+      var p = st.currentPeriod();
+      expect(ymd(p.deadline!), '2026-12-15');
+      expect(p.deadlineAuto, isTrue);
+      st = await newState(DateTime(2026, 12, 18), closing: 20, before: 5);
+      expect(st.currentPeriod().deadline, isNull);
+      st = await newState(DateTime(2026, 12, 15), closing: 20, before: 5);
+      expect(ymd(st.currentPeriod().deadline!), '2026-12-15', reason: '当日は、まだ出せる');
+    });
+
+    test('提出期限：末日締めの5日前 → 12/26、当日は 0日前', () async {
+      var st = await newState(DateTime(2026, 12, 7), before: 5);
+      expect(ymd(st.currentPeriod().deadline!), '2026-12-26');
+      st = await newState(DateTime(2026, 12, 7), before: 0);
+      expect(ymd(st.currentPeriod().deadline!), '2026-12-31');
+    });
+
+    test('設定を変えると、何も入っていない期間は作り直され、希望が入った期間は残る', () async {
+      final st = await newState(DateTime(2026, 12, 7));
+      final first = st.currentPeriod();
+      expect(first.closingDay, 0);
+      st.data.store!.closingDay = 20;
+      await st.applyPeriodSettings();
+      expect(st.data.periods, isEmpty);
+      final again = st.currentPeriod();
+      expect(again.closingDay, 20);
+      // 希望が入ったら、設定を変えても、その期間は変わらない
+      again.availability['s1'] = {1: Avail.ok};
+      st.data.store!.closingDay = 10;
+      await st.applyPeriodSettings();
+      expect(st.data.periods.single, same(again));
+      expect(again.closingDay, 20);
+    });
+  });
+
+  group('月をまたぐ期間で動く', () {
+    (AppData, Period) cross() {
+      final d = AppData();
+      applyTemplate(d, templates.first, 'テスト食堂');
+      d.store!.closingDay = 20;
+      for (var i = 0; i < 10; i++) {
+        d.staff.add(Staff(id: d.newId('s'), name: 'スタッフ$i', maxConsecutive: 5));
+      }
+      final p = Period(id: d.newId('p'), year: 2027, month: 1, closingDay: 20);
+      for (final s in d.staff) {
+        p.submitted.add(s.id);
+        p.availability[s.id] = {for (var day = 1; day <= p.length; day++) day: Avail.ok};
+      }
+      d.periods.add(p);
+      return (d, p);
+    }
+
+    test('自動作成：定休日（水曜）は、月をまたいでも、日付で判定される', () {
+      final (d, p) = cross();
+      final r = generateSchedule(d, p);
+      expect(r.assignments, isNotEmpty);
+      for (final a in r.assignments) {
+        expect(p.date(a.day).weekday, isNot(DateTime.wednesday), reason: '${ymd(p.date(a.day))} は定休日');
+        expect(a.day, inInclusiveRange(1, p.length));
+      }
+      // 12/21（月）・1/1（金）に、人が入っている
+      expect(r.assignments.any((a) => ymd(p.date(a.day)) == '2026-12-21'), isTrue);
+      expect(r.assignments.any((a) => ymd(p.date(a.day)) == '2027-1-1'), isTrue);
+    });
+
+    test('日ごとの必要人数は、日付で効く（12/31 だけ 0 人）', () {
+      final (d, p) = cross();
+      d.dayRequirements[AppData.dayKey(DateTime(2026, 12, 31))] = {for (final t in d.shiftTypes) t.id: 0};
+      final r = generateSchedule(d, p);
+      expect(r.assignments.where((a) => ymd(p.date(a.day)) == '2026-12-31'), isEmpty);
+      expect(r.assignments.where((a) => ymd(p.date(a.day)) == '2027-1-4'), isNotEmpty);
+    });
+
+    test('勤怠：締め日の期間（12/21〜1/20）の打刻だけを集める', () {
+      final (d, p) = cross();
+      final s = d.staff.first.id;
+      for (final t in [DateTime(2026, 12, 20), DateTime(2026, 12, 21), DateTime(2027, 1, 20), DateTime(2027, 1, 21)]) {
+        d.records.add(TimeRecord(id: 'r${t.day}${t.month}', staffId: s, inAt: DateTime(t.year, t.month, t.day, 9), outAt: DateTime(t.year, t.month, t.day, 15)));
+      }
+      final list = monthAttendance(d, 2027, 1, DateTime(2027, 2, 1));
+      expect(list.map((e) => ymd(e.record.inAt)).toList(), ['2026-12-21', '2027-1-20']);
+      // 末日締めなら、暦の月
+      d.store!.closingDay = 0;
+      final m = monthAttendance(d, 2027, 1, DateTime(2027, 2, 1));
+      expect(m.map((e) => ymd(e.record.inAt)).toList(), ['2027-1-20', '2027-1-21']);
+    });
+
+    test('勤怠：その日の予定は、期間の何日目かで探す', () {
+      final (d, p) = cross();
+      final s = d.staff.first.id;
+      final t = d.shiftTypes.first;
+      p.status = PeriodStatus.draft;
+      p.assignments = [Assignment(day: 12, shiftTypeId: t.id, staffId: s)]; // 1/1
+      expect(scheduledFor(d, s, DateTime(2027, 1, 1))?.day, 12);
+      expect(scheduledFor(d, s, DateTime(2026, 12, 12)), isNull, reason: '12/12 は、期間の外（日の数字が同じでも別）');
+    });
+  });
+
+  testWidgets('月をまたぐ期間でも、主要な画面がエラーなく表示できる', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final st = await newState(DateTime(2026, 12, 7), closing: 20, before: 5);
+    st.data.punchMode = false;
+    await tester.pumpWidget(AppScope(state: st, child: const ShiftApp()));
+    await tester.pumpAndSettle();
+    final p = st.currentPeriod();
+    expect(p.closingDay, 20);
+    await st.update((d) {
+      for (final s in d.staff) {
+        p.submitted.add(s.id);
+        p.availability[s.id] = {for (var day = 1; day <= p.length; day++) day: Avail.ok};
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1月分'), findsWidgets);
+
+    Future<void> open(Widget w) async {
+      tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => w));
+      await tester.pumpAndSettle();
+      final ex = tester.takeException();
+      expect(ex, isNull);
+    }
+
+    Future<void> back() async {
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await tester.pumpAndSettle();
+    }
+
+    await open(const AvailabilityScreen());
+    await back();
+    await open(const ResultScreen(autoGenerate: true));
+    expect(p.assignments, isNotEmpty);
+    await open(const DayEditScreen(day: 12));
+    await back();
+    await st.update((_) => p.status = PeriodStatus.published);
+    await tester.pumpAndSettle();
+    await open(const ExportImageScreen());
+    await back();
+    await back();
+    await open(const DailyRequirementsScreen());
+    expect(find.text('2026年12月'), findsOneWidget, reason: '期間の最初の月から始まる');
+    await back();
+    await open(const AttendanceScreen());
+    expect(find.text('11/21〜12/20'), findsOneWidget);
+    await back();
+    await open(const SettingsScreen());
+    expect(find.text('締め日とシフトの期間'), findsOneWidget);
+  });
+}

@@ -138,6 +138,26 @@ class ShiftType {
       );
 }
 
+/// シフトの期間（締め日にあわせる）。closingDay: 0=末日（月ごと）、1〜28=毎月その日が締め日。
+/// 期間は「終わる月」の名前で呼ぶ。year・month は、その終わる月。
+/// 例：20日締めの 2027年1月分 = 2026/12/21〜2027/1/20。
+(DateTime start, DateTime end) periodRange(int closingDay, int year, int month) {
+  if (closingDay < 1 || closingDay > 28) {
+    return (DateTime(year, month, 1), DateTime(year, month + 1, 0));
+  }
+  return (DateTime(year, month - 1, closingDay + 1), DateTime(year, month, closingDay));
+}
+
+/// その日を含む期間の、終わる月（year, month）。
+(int, int) periodLabelOf(int closingDay, DateTime date) {
+  if (closingDay < 1 || closingDay > 28 || date.day <= closingDay) {
+    final d = DateTime(date.year, date.month, 1);
+    return (d.year, d.month);
+  }
+  final d = DateTime(date.year, date.month + 1, 1);
+  return (d.year, d.month);
+}
+
 class Store {
   Store({
     required this.name,
@@ -151,6 +171,8 @@ class Store {
     this.punchRoundMin = 1,
     this.roundMode = RoundMode.employee,
     this.autoBreak = true,
+    this.closingDay = 0,
+    this.deadlineDaysBefore,
   });
 
   String name;
@@ -164,6 +186,8 @@ class Store {
   int punchRoundMin; // 打刻の丸め単位（分）。1・5・10・15・30
   RoundMode roundMode;
   bool autoBreak; // 実働から休憩を自動で差し引く
+  int closingDay; // 締め日。0=末日、1〜28=毎月その日。シフトの期間は、締め日にあわせる
+  int? deadlineDaysBefore; // 次の期間の希望の提出期限を、今の期間の締め日の何日前にするか（null=自動で決めない）
 
   Map<String, dynamic> toJson() => {
         'name': name,
@@ -177,6 +201,8 @@ class Store {
         'punchRoundMin': punchRoundMin,
         'roundMode': roundMode.name,
         'autoBreak': autoBreak,
+        'closingDay': closingDay,
+        'deadlineDaysBefore': deadlineDaysBefore,
       };
 
   factory Store.fromJson(Map<String, dynamic> j) => Store(
@@ -192,6 +218,8 @@ class Store {
         punchRoundMin: const {1, 5, 10, 15, 30}.contains(j['punchRoundMin']) ? j['punchRoundMin'] as int : 1,
         roundMode: RoundMode.values.asNameMap()[j['roundMode']] ?? RoundMode.employee,
         autoBreak: (j['autoBreak'] as bool?) ?? true,
+        closingDay: (j['closingDay'] as int?) != null && (j['closingDay'] as int) >= 1 && (j['closingDay'] as int) <= 28 ? j['closingDay'] as int : 0,
+        deadlineDaysBefore: (j['deadlineDaysBefore'] as int?)?.clamp(0, 60),
       );
 }
 
@@ -287,14 +315,18 @@ class Period {
     this.publishedAt,
     this.deadline,
     Map<String, String>? notes,
+    this.closingDay = 0,
+    this.deadlineAuto = false,
   })  : notes = notes ?? {},
         availability = availability ?? {},
         submitted = submitted ?? <String>{},
         assignments = assignments ?? [];
 
   final String id;
-  final int year;
+  final int year; // 期間の終わる月（締め日が末日なら、その月）
   final int month;
+  final int closingDay; // この期間を作ったときの締め日（0=末日）。あとで設定を変えても、作成済みの期間は変わらない
+  bool deadlineAuto; // 提出期限を、設定から自動で入れたか（手で決めたら false）
   PeriodStatus status;
   UnsubmittedPolicy policy;
   Map<String, Map<int, Avail>> availability; // staffId -> day -> 希望
@@ -304,9 +336,36 @@ class Period {
   DateTime? deadline; // 希望を出せる最後の日（日本時間）。サーバーへ送る
   Map<String, String> notes; // スタッフがサーバーで書いた「ひとこと」
 
-  int get daysInMonth => DateTime(year, month + 1, 0).day;
-  DateTime date(int day) => DateTime(year, month, day);
+  DateTime get start => periodRange(closingDay, year, month).$1;
+  DateTime get end => periodRange(closingDay, year, month).$2;
+
+  /// 期間の日数。日は 1 から数える（1 = 期間の最初の日）。
+  int get length => end.difference(start).inDays + 1;
+
+  /// 期間の day 日目の日付。
+  DateTime date(int day) => DateTime(start.year, start.month, start.day + day - 1);
+
+  /// その日付が、期間の何日目か。期間の外なら null。
+  int? indexOf(DateTime d) {
+    final x = DateTime(d.year, d.month, d.day);
+    if (x.isBefore(start) || x.isAfter(end)) return null;
+    return DateTime(x.year, x.month, x.day).difference(start).inDays + 1;
+  }
+
+  /// 締め日が末日なら 1日・2日…。月をまたぐ期間では、期間の最初の日と、月の1日だけ「月/日」。
+  String dayText(int day) {
+    final d = date(day);
+    if (closingDay == 0) return '${d.day}';
+    return (day == 1 || d.day == 1) ? '${d.month}/${d.day}' : '${d.day}';
+  }
+
+  /// サーバー（スタッフのページ）が、いま対応している期間か。月をまたぐ期間は、まだ。
+  bool get supportsServer => closingDay == 0;
+
   String get label => '$year年$month月';
+
+  /// 「1月」、月をまたぐときは「1月分（12/21〜1/20）」。
+  String get shortLabel => closingDay == 0 ? '$month月' : '$month月分（${start.month}/${start.day}〜${end.month}/${end.day}）';
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -322,6 +381,8 @@ class Period {
         'publishedAt': publishedAt?.toIso8601String(),
         'deadline': deadline == null ? null : '${deadline!.year}-${deadline!.month.toString().padLeft(2, '0')}-${deadline!.day.toString().padLeft(2, '0')}',
         'notes': notes,
+        'closingDay': closingDay,
+        'deadlineAuto': deadlineAuto,
       };
 
   factory Period.fromJson(Map<String, dynamic> j) => Period(
@@ -343,6 +404,8 @@ class Period {
         publishedAt: j['publishedAt'] == null ? null : DateTime.tryParse(j['publishedAt'] as String),
         deadline: j['deadline'] == null ? null : DateTime.tryParse(j['deadline'] as String),
         notes: ((j['notes'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, '$v')),
+        closingDay: (j['closingDay'] as int?) ?? 0,
+        deadlineAuto: (j['deadlineAuto'] as bool?) ?? false,
       );
 }
 

@@ -73,18 +73,39 @@ class AppState extends ChangeNotifier {
     await save();
   }
 
-  /// 次の月の期を取得（なければ作る）。
+  /// 次の期間（締め日が末日なら、次の月）を取得（なければ作る）。
+  /// 締め日が決まっているお店は、今の期間の次の期間（例：20日締めで 12/7 なら、12/21〜1/20）。
   Period currentPeriod() {
-    final now = DateTime.now();
-    final next = DateTime(now.year, now.month + 1, 1);
+    final now = clock();
+    final closing = data.store?.closingDay ?? 0;
+    final (curYear, curMonth) = periodLabelOf(closing, now); // 今日を含む期間の、終わる月
+    final nextLabel = DateTime(curYear, curMonth + 1, 1);
     for (final p in data.periods) {
-      if (p.year == next.year && p.month == next.month) return p;
+      if (p.year == nextLabel.year && p.month == nextLabel.month) return p;
     }
-    final p = Period(id: data.newId('p'), year: next.year, month: next.month);
+    final p = Period(id: data.newId('p'), year: nextLabel.year, month: nextLabel.month, closingDay: closing);
+    // 提出期限を、今の期間の締め日の◯日前に、自動で入れる（もう過ぎていれば入れない）。
+    final before = data.store?.deadlineDaysBefore;
+    if (before != null) {
+      final curEnd = periodRange(closing, curYear, curMonth).$2;
+      final dl = DateTime(curEnd.year, curEnd.month, curEnd.day - before);
+      final today = DateTime(now.year, now.month, now.day);
+      if (!dl.isBefore(today)) {
+        p.deadline = dl;
+        p.deadlineAuto = true;
+      }
+    }
     data.periods.add(p);
     save();
     return p;
   }
+
+  /// 締め日・提出期限の設定を変えたあと、まだ何も入っていない期間を作り直す
+  /// （希望や、作ったシフトが入っている期間は、そのまま残す）。
+  Future<void> applyPeriodSettings() => update((d) {
+        d.periods.removeWhere((p) =>
+            p.status == PeriodStatus.collecting && p.availability.isEmpty && p.submitted.isEmpty && p.assignments.isEmpty);
+      });
 
   /// 出勤中（退勤をまだ打刻していない）の記録。
   TimeRecord? openRecordOf(String staffId) {

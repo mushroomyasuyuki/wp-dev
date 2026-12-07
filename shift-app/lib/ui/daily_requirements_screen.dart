@@ -31,7 +31,7 @@ class _DailyRequirementsScreenState extends State<DailyRequirementsScreen> {
       month = DateTime(m.year, m.month, 1);
     } else {
       final p = AppScope.of(context).currentPeriod();
-      month = DateTime(p.year, p.month, 1);
+      month = DateTime(p.start.year, p.start.month, 1);
     }
   }
 

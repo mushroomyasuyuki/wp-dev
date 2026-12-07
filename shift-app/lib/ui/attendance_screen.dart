@@ -32,8 +32,9 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     if (_init) return;
     _init = true;
     final now = AppScope.of(context).clock();
-    year = now.year;
-    month = now.month;
+    final label = periodLabelOf(AppScope.of(context).data.store?.closingDay ?? 0, now);
+    year = label.$1;
+    month = label.$2;
   }
 
   void _shift(int delta) {
@@ -57,7 +58,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     final state = AppScope.of(context);
     if (!await requireManager(context, state)) return;
     if (!mounted) return;
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => RecordEditScreen(year: year, month: month)));
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => RecordEditScreen(year: year, month: month, closingDay: state.data.store?.closingDay ?? 0)));
   }
 
   @override
@@ -85,7 +86,14 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 IconButton(tooltip: '前の月', onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left)),
-                Text('$year年$month月', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                Column(children: [
+                  Text('$year年$month月', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                  if ((state.data.store?.closingDay ?? 0) != 0)
+                    Text(() {
+                      final (s, e) = periodRange(state.data.store!.closingDay, year, month);
+                      return '${s.month}/${s.day}〜${e.month}/${e.day}';
+                    }(), style: const TextStyle(fontSize: 12, color: C.muted)),
+                ]),
                 IconButton(tooltip: '次の月', onPressed: () => _shift(1), icon: const Icon(Icons.chevron_right)),
               ],
             ),
@@ -182,7 +190,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         final state = AppScope.of(context);
         if (!await requireManager(context, state)) return;
         if (!mounted) return;
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => RecordEditScreen(record: a.record, year: year, month: month)));
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => RecordEditScreen(record: a.record, year: year, month: month, closingDay: state.data.store?.closingDay ?? 0)));
       },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -224,10 +232,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
 /// 打刻を直す・足す・消す。直した内容と理由は、履歴に残る。
 class RecordEditScreen extends StatefulWidget {
-  const RecordEditScreen({super.key, this.record, required this.year, required this.month});
+  const RecordEditScreen({super.key, this.record, required this.year, required this.month, this.closingDay = 0});
   final TimeRecord? record; // null なら足す
   final int year;
   final int month;
+  final int closingDay;
 
   @override
   State<RecordEditScreen> createState() => _RecordEditScreenState();
@@ -250,9 +259,10 @@ class _RecordEditScreenState extends State<RecordEditScreen> {
       staffId = r.staffId;
     } else {
       final today = DateTime.now();
-      final day = (today.year == widget.year && today.month == widget.month) ? today.day : 1;
-      inAt = DateTime(widget.year, widget.month, day, 9, 0);
-      outAt = DateTime(widget.year, widget.month, day, 15, 0);
+      final (s, e) = periodRange(widget.closingDay, widget.year, widget.month);
+      final base = (!today.isBefore(s) && !today.isAfter(DateTime(e.year, e.month, e.day, 23, 59))) ? today : s;
+      inAt = DateTime(base.year, base.month, base.day, 9, 0);
+      outAt = DateTime(base.year, base.month, base.day, 15, 0);
     }
   }
 

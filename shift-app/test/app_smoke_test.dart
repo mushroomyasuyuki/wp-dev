@@ -55,7 +55,7 @@ void main() {
     await state.update((d) {
       for (final s in d.staff.take(7)) {
         p.submitted.add(s.id);
-        p.availability[s.id] = {for (var day = 1; day <= p.daysInMonth; day++) day: Avail.ok};
+        p.availability[s.id] = {for (var day = 1; day <= p.length; day++) day: Avail.ok};
       }
     });
     await tester.pumpAndSettle();

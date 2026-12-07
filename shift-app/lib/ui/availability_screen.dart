@@ -148,13 +148,19 @@ class _ServerPanelState extends State<_ServerPanel> {
       helpText: '希望を出せる最後の日',
     );
     if (picked == null || !mounted) return;
-    await state.update((_) => p.deadline = picked);
+    await state.update((_) {
+      p.deadline = picked;
+      p.deadlineAuto = false;
+    });
     await _run(() => state.sync.syncPeriod(p), done: '締切を ${picked.month}/${picked.day} にしました。');
   }
 
   Future<void> _clearDeadline() async {
     final state = AppScope.of(context);
-    await state.update((_) => widget.period.deadline = null);
+    await state.update((_) {
+      widget.period.deadline = null;
+      widget.period.deadlineAuto = false;
+    });
     await _run(() => state.sync.syncPeriod(widget.period), done: '締切をなくしました。');
   }
 
@@ -187,18 +193,30 @@ class _ServerPanelState extends State<_ServerPanel> {
             if (p.status != PeriodStatus.published) ...[
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('締切（任意）', style: TextStyle(fontSize: 14)),
-                subtitle: Text(p.deadline == null ? 'なし' : '${p.deadline!.month}/${p.deadline!.day} の終わりまで', style: const TextStyle(fontSize: 12)),
+                title: const Text('提出期限（シフト希望を出す最後の日）', style: TextStyle(fontSize: 14)),
+                subtitle: Text(
+                    p.deadline == null
+                        ? 'なし'
+                        : '${p.deadline!.month}/${p.deadline!.day} の終わりまで${p.deadlineAuto ? '（締め日から自動で入りました）' : ''}',
+                    style: const TextStyle(fontSize: 12)),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (p.deadline != null) IconButton(tooltip: '締切をなくす', icon: const Icon(Icons.close), onPressed: busy ? null : _clearDeadline),
-                    IconButton(tooltip: '締切を決める', icon: const Icon(Icons.edit_calendar_outlined), onPressed: busy ? null : _pickDeadline),
+                    if (p.deadline != null) IconButton(tooltip: '期限をなくす', icon: const Icon(Icons.close), onPressed: busy ? null : _clearDeadline),
+                    TextButton.icon(
+                      icon: const Icon(Icons.edit_calendar_outlined, size: 18),
+                      label: const Text('期限を決める'),
+                      onPressed: busy ? null : _pickDeadline,
+                    ),
                   ],
                 ),
               ),
+              if (!p.supportsServer) ...[
+                const Notice('この期間は、月をまたいでいます。スタッフのページは、月をまたぐ期間に、まだ対応していません（次の版で対応します）。', kind: NoticeKind.warn),
+                const SizedBox(height: 8),
+              ],
               OutlinedButton.icon(
-                onPressed: busy
+                onPressed: busy || !p.supportsServer
                     ? null
                     : () => _run(() async {
                           await sync.syncStaff();
@@ -234,7 +252,7 @@ class _ServerPanelState extends State<_ServerPanel> {
                           final url = sync.linkFor(s.id);
                           if (url == null) return;
                           SharePlus.instance.share(ShareParams(
-                            text: '${state.data.store!.name}の${p.month}月のシフトです。${s.name}さん専用のリンクです。希望の入力や、確定したシフトの確認は、ここからできます。'
+                            text: '${state.data.store!.name}の${p.shortLabel}のシフトです。${s.name}さん専用のリンクです。希望の入力や、確定したシフトの確認は、ここからできます。'
                                 '他の人には教えないでください。\n$url',
                           ));
                         },
@@ -312,7 +330,7 @@ class _AvailabilityEditScreenState extends State<AvailabilityEditScreen> {
   @override
   Widget build(BuildContext context) {
     final d = AppScope.of(context).data;
-    final openDays = [for (var day = 1; day <= period.daysInMonth; day++) if (!isClosed(d, period, day)) day];
+    final openDays = [for (var day = 1; day <= period.length; day++) if (!isClosed(d, period, day)) day];
     final entered = openDays.where(values.containsKey).length;
     return Scaffold(
       appBar: AppBar(title: Text('${widget.staff.name}さんの希望')),
@@ -393,7 +411,7 @@ class _AvailabilityEditScreenState extends State<AvailabilityEditScreen> {
       return Container(
         decoration: BoxDecoration(color: C.soft, borderRadius: BorderRadius.circular(8)),
         alignment: Alignment.center,
-        child: Text('$day\n休', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: C.muted)),
+        child: Text('${period.dayText(day)}\n休', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: C.muted)),
       );
     }
     final v = values[day];
@@ -405,7 +423,7 @@ class _AvailabilityEditScreenState extends State<AvailabilityEditScreen> {
     };
     return Semantics(
       button: true,
-      label: '$day日 ${v?.mark ?? '未入力'}',
+      label: '${period.date(day).month}月${period.date(day).day}日 ${v?.mark ?? '未入力'}',
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: () => _cycle(day),
@@ -415,7 +433,7 @@ class _AvailabilityEditScreenState extends State<AvailabilityEditScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text('$day', style: TextStyle(fontSize: 11, color: dateTextColor(period.date(day)))),
+              FittedBox(fit: BoxFit.scaleDown, child: Text(period.dayText(day), style: TextStyle(fontSize: 11, color: dateTextColor(period.date(day))))),
               Text(v?.mark ?? '–', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: fg)),
             ],
           ),

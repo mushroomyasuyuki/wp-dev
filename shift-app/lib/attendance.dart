@@ -94,10 +94,11 @@ class DayAttendance {
 /// その人のその日の予定（確定前の下書きも含む）。なければ null。
 Assignment? scheduledFor(AppData d, String staffId, DateTime day) {
   for (final p in d.periods) {
-    if (p.year != day.year || p.month != day.month) continue;
     if (p.status == PeriodStatus.collecting) continue;
+    final i = p.indexOf(day);
+    if (i == null) continue;
     for (final a in p.assignments) {
-      if (a.staffId == staffId && a.day == day.day) return a;
+      if (a.staffId == staffId && a.day == i) return a;
     }
   }
   return null;
@@ -163,9 +164,16 @@ DayAttendance evaluateRecord(AppData d, TimeRecord r, DateTime now) {
 
 /// その月の打刻（出勤した日が、その月のもの）を、日付→名前の順で。
 List<DayAttendance> monthAttendance(AppData d, int year, int month, DateTime now, {String? staffId}) {
+  // 締め日が決まっているお店は、その期間（例：12/21〜1/20）の打刻を集める。
+  final (start, end) = periodRange(d.store?.closingDay ?? 0, year, month);
+  bool inRange(DateTime t) {
+    final x = DateTime(t.year, t.month, t.day);
+    return !x.isBefore(start) && !x.isAfter(end);
+  }
+
   final list = [
     for (final r in d.records)
-      if (r.inAt.year == year && r.inAt.month == month && (staffId == null || r.staffId == staffId)) evaluateRecord(d, r, now),
+      if (inRange(r.inAt) && (staffId == null || r.staffId == staffId)) evaluateRecord(d, r, now),
   ]..sort((a, b) {
       final c = a.record.inAt.compareTo(b.record.inAt);
       return c != 0 ? c : (a.staff?.name ?? '').compareTo(b.staff?.name ?? '');

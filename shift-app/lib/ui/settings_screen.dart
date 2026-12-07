@@ -9,7 +9,7 @@ import 'pin_flows.dart';
 import 'server_settings.dart';
 import 'shift_type_editor.dart';
 
-const appVersion = '0.3.7';
+const appVersion = '0.3.8';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {
@@ -34,6 +34,54 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: Text('${store.industry}・${hhmm(store.openMin)}〜${hhmm(store.closeMin)}・'
                     '定休：${store.closedWeekdays.isEmpty ? 'なし' : (store.closedWeekdays.toList()..sort()).map((w) => weekdayLabels[w]).join('')}'
                     '${store.closedOnHolidays ? '・祝日' : ''}'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const SectionLabel('締め日とシフトの期間'),
+            CardBox(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  DropdownButtonFormField<int>(
+                    initialValue: store.closingDay,
+                    decoration: const InputDecoration(labelText: '締め日'),
+                    items: [
+                      const DropdownMenuItem(value: 0, child: Text('末日（月ごと）')),
+                      for (var c = 1; c <= 28; c++) DropdownMenuItem(value: c, child: Text('毎月$c日')),
+                    ],
+                    onChanged: (v) async {
+                      if (v == null || v == store.closingDay) return;
+                      await state.update((_) => store.closingDay = v);
+                      await state.applyPeriodSettings();
+                    },
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    store.closingDay == 0
+                        ? 'シフトは、月ごと（1日〜末日）に作ります。'
+                        : 'シフトは、締め日の翌日から、次の締め日までの期間に作ります（例：${store.closingDay + 1}日〜翌月${store.closingDay}日）。期間は、終わる月の名前で呼びます。',
+                    style: const TextStyle(fontSize: 12, color: C.muted),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int?>(
+                    initialValue: store.deadlineDaysBefore,
+                    decoration: const InputDecoration(labelText: 'シフト希望の提出期限'),
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('自動で決めない')),
+                      for (var n = 0; n <= 14; n++) DropdownMenuItem<int?>(value: n, child: Text(n == 0 ? '締め日の当日' : '締め日の$n日前')),
+                    ],
+                    onChanged: (v) async {
+                      if (v == store.deadlineDaysBefore) return;
+                      await state.update((_) => store.deadlineDaysBefore = v);
+                      await state.applyPeriodSettings();
+                    },
+                  ),
+                  const SizedBox(height: 4),
+                  const Text('従業員が、次の期間のシフト希望を出す期限を、今の期間の締め日の何日前にするかを決めます。期間を作るときに、自動で入ります（あとから、手で変えられます）。',
+                      style: TextStyle(fontSize: 12, color: C.muted)),
+                  const SizedBox(height: 4),
+                  const Text('設定を変えると、まだ希望や作成結果が入っていない期間は、作り直されます。', style: TextStyle(fontSize: 12, color: C.muted)),
+                ],
               ),
             ),
             const SizedBox(height: 8),

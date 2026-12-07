@@ -39,7 +39,7 @@ void checkHardConstraints(AppData d, Period p, List<Assignment> list) {
     expect(d.staffById(a.staffId)!.canWorkType(a.shiftTypeId), isTrue);
   }
   // 必要人数を超えない
-  for (var day = 1; day <= p.daysInMonth; day++) {
+  for (var day = 1; day <= p.length; day++) {
     for (final t in d.shiftTypes) {
       final n = list.where((a) => a.day == day && a.shiftTypeId == t.id).length;
       expect(n, lessThanOrEqualTo(d.need(p.date(day).weekday, t.id)));
@@ -49,12 +49,12 @@ void checkHardConstraints(AppData d, Period p, List<Assignment> list) {
   for (final s in d.staff) {
     final days = list.where((a) => a.staffId == s.id).map((a) => a.day).toSet();
     var run = 0;
-    for (var day = 1; day <= p.daysInMonth; day++) {
+    for (var day = 1; day <= p.length; day++) {
       run = days.contains(day) ? run + 1 : 0;
       expect(run, lessThanOrEqualTo(s.maxConsecutive), reason: '${s.name} 連勤');
     }
     if (s.maxPerWeek != null) {
-      for (var day = 1; day <= p.daysInMonth; day++) {
+      for (var day = 1; day <= p.length; day++) {
         if (p.date(day).weekday != DateTime.monday && day != 1) continue;
         final monday = day - (p.date(day).weekday - 1);
         final n = days.where((x) => x >= monday && x < monday + 7).length;

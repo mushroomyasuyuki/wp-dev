@@ -183,7 +183,7 @@ class _ResultScreenState extends State<ResultScreen> {
                         children: [
                           for (final s in r.shortages.take(8))
                             ListTile(
-                              title: Text('${p.month}/${s.day}（${weekdayLabels[p.date(s.day).weekday]}）　${d.typeById(s.typeId)?.name ?? ''} あと${s.missing}人',
+                              title: Text('${p.date(s.day).month}/${p.date(s.day).day}（${weekdayLabels[p.date(s.day).weekday]}）　${d.typeById(s.typeId)?.name ?? ''} あと${s.missing}人',
                                   style: const TextStyle(fontSize: 14, color: C.badText, fontWeight: FontWeight.w700)),
                               subtitle: Text('理由：${s.reason}', style: const TextStyle(fontSize: 12)),
                               trailing: const Icon(Icons.chevron_right),
@@ -243,14 +243,14 @@ class _ResultScreenState extends State<ResultScreen> {
       return Container(
         decoration: BoxDecoration(color: C.soft, borderRadius: BorderRadius.circular(8)),
         alignment: Alignment.center,
-        child: Text('$day\n休', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: C.muted)),
+        child: Text('${p.dayText(day)}\n休', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: C.muted)),
       );
     }
     final need = d.shiftTypes.fold<int>(0, (a, t) => a + d.needOn(p.date(day), t.id));
     final filled = p.assignments.where((a) => a.day == day).length;
     return Semantics(
       button: true,
-      label: '$day日 $filled人 必要$need人${short ? ' 不足あり' : ''}',
+      label: '${p.date(day).month}月${p.date(day).day}日 $filled人 必要$need人${short ? ' 不足あり' : ''}',
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: () => _openDay(day),
@@ -264,8 +264,8 @@ class _ResultScreenState extends State<ResultScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text('$day', style: TextStyle(fontSize: 12, color: dateTextColor(p.date(day)))),
-              Text('$filled/$need', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: short ? C.badText : C.okText)),
+              FittedBox(fit: BoxFit.scaleDown, child: Text(p.dayText(day), style: TextStyle(fontSize: 12, color: dateTextColor(p.date(day))))),
+              FittedBox(fit: BoxFit.scaleDown, child: Text('$filled/$need', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: short ? C.badText : C.okText))),
             ],
           ),
         ),

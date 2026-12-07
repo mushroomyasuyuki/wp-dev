@@ -134,7 +134,7 @@ class ServerSync {
   /// 月の情報（休業日・祝日・締切）を送る。確定済みなら published、それ以外は collecting（希望の受付中）。
   Future<void> syncPeriod(Period p) async {
     final c = client;
-    if (c == null) return;
+    if (c == null || !p.supportsServer) return;
     await c.putPeriod(
       p.id,
       year: p.year,
@@ -143,7 +143,7 @@ class ServerSync {
       deadline: p.deadline == null ? null : _ymd(p.deadline!),
       allowViewAll: _d.allowStaffViewAll,
       days: [
-        for (var day = 1; day <= p.daysInMonth; day++)
+        for (var day = 1; day <= p.length; day++)
           (day: day, closed: isClosed(_d, p, day), holiday: holidayName(p.date(day))),
       ],
     );
@@ -154,13 +154,14 @@ class ServerSync {
   Future<int> pullAvailability(Period p) async {
     final c = client;
     if (c == null) throw ServerException('サーバーにつながっていません。');
+    if (!p.supportsServer) throw ServerException('月をまたぐ期間は、スタッフのページに、まだ対応していません。');
     final subs = await c.getAvailability(p.id);
     var n = 0;
     await state.update((d) {
       for (final s in subs) {
         if (d.staffById(s.staffId) == null) continue;
         p.availability[s.staffId] = {
-          for (final e in s.days.entries) if (e.key <= p.daysInMonth) e.key: Avail.values[e.value - 1],
+          for (final e in s.days.entries) if (e.key <= p.length) e.key: Avail.values[e.value - 1],
         };
         p.submitted.add(s.staffId);
         final note = cleanText(s.note, max: 200);

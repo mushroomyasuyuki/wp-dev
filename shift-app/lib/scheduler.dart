@@ -107,7 +107,7 @@ class _Board {
       before++;
     }
     var after = 0;
-    for (var d = day + 1; d <= period.daysInMonth && days.contains(d); d++) {
+    for (var d = day + 1; d <= period.length && days.contains(d); d++) {
       after++;
     }
     return before + 1 + after;
@@ -120,7 +120,7 @@ class _Board {
     final monday = day - (date.weekday - 1);
     var n = 1;
     for (var d = monday; d < monday + 7; d++) {
-      if (d != day && d >= 1 && d <= period.daysInMonth && days.contains(d)) n++;
+      if (d != day && d >= 1 && d <= period.length && days.contains(d)) n++;
     }
     return n;
   }
@@ -157,7 +157,7 @@ ScheduleResult generateSchedule(AppData data, Period period, {int seed = 1}) {
 
   // 枠を列挙する（休業日は除く）。
   final slots = <(int, String)>[];
-  for (var day = 1; day <= period.daysInMonth; day++) {
+  for (var day = 1; day <= period.length; day++) {
     if (isClosed(data, period, day)) continue;
     for (final t in data.shiftTypes) {
       final need = data.needOn(period.date(day), t.id) - board.filled(day, t.id);
@@ -277,7 +277,7 @@ ScheduleResult evaluateSchedule(AppData data, Period period) {
     board.add(a);
   }
   final shortages = <Shortage>[];
-  for (var day = 1; day <= period.daysInMonth; day++) {
+  for (var day = 1; day <= period.length; day++) {
     if (isClosed(data, period, day)) continue;
     for (final t in data.shiftTypes) {
       final missing = data.needOn(period.date(day), t.id) - board.filled(day, t.id);
