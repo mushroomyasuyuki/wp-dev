@@ -316,4 +316,52 @@ void main() {
     final btn = find.text('リンクを送る').first;
     expect(tester.getRect(btn).right, lessThanOrEqualTo(411));
   });
+
+  test('臨時の休み・営業：定休日や祝日とは別に、日付ごとに決められる。保存しても残る', () async {
+    final st = await newState(DateTime(2026, 12, 7));
+    final store = st.data.store!;
+    final wed = DateTime(2027, 1, 6); // 水曜（定休）
+    final thu = DateTime(2027, 1, 7); // 木曜（営業）
+    expect(isClosedDate(st.data, wed), isTrue);
+    expect(isClosedDate(st.data, thu), isFalse);
+    setClosedOn(store, thu, true); // 臨時休業
+    setClosedOn(store, wed, false); // 臨時営業
+    expect(isClosedDate(st.data, thu), isTrue);
+    expect(isClosedDate(st.data, wed), isFalse);
+    expect(store.closedDates, {'2027-01-07'});
+    expect(store.openDates, {'2027-01-06'});
+    final back = AppData.fromJson(jsonDecode(jsonEncode(st.data.toJson())) as Map<String, dynamic>);
+    expect(isClosedDate(back, thu), isTrue);
+    expect(isClosedDate(back, wed), isFalse);
+    // ふだんと同じに戻すと、例外の記録は消える
+    setClosedOn(store, thu, false);
+    setClosedOn(store, wed, true);
+    expect(store.closedDates, isEmpty);
+    expect(store.openDates, isEmpty);
+  });
+
+  testWidgets('設定のカレンダー：日付をタップすると、その日だけ休み／営業が切り替わる', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final st = await newState(DateTime(2026, 12, 7));
+    st.data.punchMode = false;
+    await tester.pumpWidget(AppScope(state: st, child: const ShiftApp()));
+    await tester.pumpAndSettle();
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
+    await tester.pumpAndSettle();
+    final cal = find.text('2026年12月');
+    await tester.scrollUntilVisible(cal, 300, scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
+    // 12/9（水・定休）を営業に、12/10（木）を休みに。
+    await tester.tap(find.bySemanticsLabel(RegExp('^12月10日 営業')));
+    await tester.pumpAndSettle();
+    expect(st.data.store!.closedDates, {'2026-12-10'});
+    await tester.tap(find.bySemanticsLabel(RegExp('^12月9日 休み')));
+    await tester.pumpAndSettle();
+    expect(st.data.store!.openDates, {'2026-12-09'});
+    await tester.tap(find.byTooltip('次の月'));
+    await tester.pumpAndSettle();
+    expect(find.text('2027年1月'), findsOneWidget);
+  });
 }

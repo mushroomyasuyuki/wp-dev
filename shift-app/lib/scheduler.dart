@@ -50,8 +50,24 @@ bool isClosed(AppData data, Period p, int day) => isClosedDate(data, p.date(day)
 bool isClosedDate(AppData data, DateTime date) {
   final s = data.store;
   if (s == null) return false;
+  final key = AppData.dayKey(date);
+  if (s.openDates.contains(key)) return false; // 臨時営業
+  if (s.closedDates.contains(key)) return true; // 臨時休業
+  return isClosedByRule(s, date);
+}
+
+/// 日付ごとの例外を除いた、ふだんの休み（定休日の曜日、または「祝日は休む」のときの祝日）。
+bool isClosedByRule(Store s, DateTime date) {
   if (s.closedWeekdays.contains(date.weekday)) return true;
   return s.closedOnHolidays && isHoliday(date);
+}
+
+/// その日を休み／営業にする。ふだんと同じなら、例外の記録は残さない。
+void setClosedOn(Store s, DateTime date, bool closed) {
+  final key = AppData.dayKey(date);
+  s.closedDates.remove(key);
+  s.openDates.remove(key);
+  if (closed != isClosedByRule(s, date)) (closed ? s.closedDates : s.openDates).add(key);
 }
 
 /// 設定を変えたとき、休業日になった日の割当を、確定前の月から取り除く（確定済みの月は変えない）。

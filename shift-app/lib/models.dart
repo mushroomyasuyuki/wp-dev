@@ -176,7 +176,10 @@ class Store {
     this.punchLat,
     this.punchLng,
     this.punchRadius = 200,
-  });
+    Set<String>? closedDates,
+    Set<String>? openDates,
+  })  : closedDates = closedDates ?? <String>{},
+        openDates = openDates ?? <String>{};
 
   String name;
   String industry;
@@ -193,6 +196,8 @@ class Store {
   double? punchLat; // お店の場所。スタッフのページでの、GPSの打刻に使う（null=GPSでの打刻は、使わない）
   double? punchLng;
   int punchRadius; // 打刻できる距離（m）
+  Set<String> closedDates; // 臨時休業の日（yyyy-MM-dd）。曜日の定休に、足して休みにする
+  Set<String> openDates; // 臨時営業の日（yyyy-MM-dd）。定休日・祝日でも、この日は営業する
   int? deadlineDaysBefore; // 次の期間の希望の提出期限を、今の期間の締め日の何日前にするか（null=自動で決めない）
 
   Map<String, dynamic> toJson() => {
@@ -212,6 +217,8 @@ class Store {
         'punchLat': punchLat,
         'punchLng': punchLng,
         'punchRadius': punchRadius,
+        'closedDates': closedDates.toList()..sort(),
+        'openDates': openDates.toList()..sort(),
       };
 
   factory Store.fromJson(Map<String, dynamic> j) => Store(
@@ -232,6 +239,8 @@ class Store {
         punchLat: (j['punchLat'] as num?)?.toDouble(),
         punchLng: (j['punchLng'] as num?)?.toDouble(),
         punchRadius: ((j['punchRadius'] as int?) ?? 200).clamp(20, 2000),
+        closedDates: ((j['closedDates'] as List?) ?? const []).map((e) => '$e').toSet(),
+        openDates: ((j['openDates'] as List?) ?? const []).map((e) => '$e').toSet(),
       );
 }
 

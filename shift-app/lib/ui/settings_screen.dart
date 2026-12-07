@@ -4,13 +4,14 @@ import '../rules.dart';
 import '../models.dart';
 import '../scheduler.dart';
 import 'common.dart';
+import 'closed_calendar.dart';
 import 'holiday_settings.dart';
 import 'pin_flows.dart';
 import 'server_settings.dart';
 import 'web_punch.dart';
 import 'shift_type_editor.dart';
 
-const appVersion = '0.5.0';
+const appVersion = '0.5.1';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {
@@ -107,6 +108,8 @@ class SettingsScreen extends StatelessWidget {
               store: store,
               onChanged: () => state.update((d) => pruneClosedDayAssignments(d)),
             ),
+            const SizedBox(height: 8),
+            const ClosedCalendarCard(),
             const SizedBox(height: 8),
             const Text('休みにした日の割当は、確定前の月から取り除かれます（確定済みの月は変わりません）。', style: TextStyle(fontSize: 11, color: C.muted)),
             const SizedBox(height: 16),
