@@ -120,7 +120,7 @@ class _ResultScreenState extends State<ResultScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('${p.label} 作成結果'),
+        title: Text('${p.label} シフト作成'),
         actions: [
           if (p.status != PeriodStatus.published)
             TextButton(onPressed: () => _generate(again: hasDraft), child: Text(hasDraft ? '作り直す' : '自動作成')),
@@ -246,8 +246,7 @@ class _ResultScreenState extends State<ResultScreen> {
         child: Text('$day\n休', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: C.muted)),
       );
     }
-    final wd = p.date(day).weekday;
-    final need = d.shiftTypes.fold<int>(0, (a, t) => a + d.need(wd, t.id));
+    final need = d.shiftTypes.fold<int>(0, (a, t) => a + d.needOn(p.date(day), t.id));
     final filled = p.assignments.where((a) => a.day == day).length;
     return Semantics(
       button: true,

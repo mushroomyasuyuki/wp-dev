@@ -13,6 +13,7 @@ import 'package:shift_app/ui/settings_screen.dart';
 import 'package:shift_app/ui/staff_screen.dart';
 import 'package:shift_app/ui/availability_screen.dart';
 import 'package:shift_app/ui/requirements_screen.dart';
+import 'package:shift_app/ui/daily_requirements_screen.dart';
 
 void main() {
   testWidgets('初期設定から主要な画面まで、エラーなく表示できる', (tester) async {
@@ -77,6 +78,16 @@ void main() {
     await back();
     await open(const RequirementsScreen());
     await back();
+    // 日ごとの必要人数：日を押して、人数を1人増やして決める → 「変えた日」として残る。
+    await open(const DailyRequirementsScreen());
+    await tester.tap(find.text('15'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.add_circle_outline).first);
+    await tester.pump();
+    await tester.tap(find.text('この日の人数を決める'));
+    await tester.pumpAndSettle();
+    expect(state.data.dayRequirements.length, 1);
+    await back();
     await open(const AvailabilityScreen());
     await back();
     await open(AvailabilityEditScreen(staff: state.data.staff.first));
@@ -86,7 +97,7 @@ void main() {
     await open(const ResultScreen(autoGenerate: true));
     expect(p.status, PeriodStatus.draft);
     expect(p.assignments, isNotEmpty);
-    expect(find.textContaining('作成結果'), findsOneWidget);
+    expect(find.textContaining('シフト作成'), findsOneWidget);
     await open(const DayEditScreen(day: 4));
     await back();
     await state.update((_) => p.status = PeriodStatus.published);

@@ -353,6 +353,7 @@ class AppData {
     List<ShiftType>? shiftTypes,
     List<Staff>? staff,
     Map<int, Map<String, int>>? requirements,
+    Map<String, Map<String, int>>? dayRequirements,
     List<Period>? periods,
     this.nextId = 1,
     List<TimeRecord>? records,
@@ -373,6 +374,7 @@ class AppData {
         shiftTypes = shiftTypes ?? [],
         staff = staff ?? [],
         requirements = requirements ?? {},
+        dayRequirements = dayRequirements ?? {},
         periods = periods ?? [];
 
   static const schemaVersion = 1;
@@ -381,6 +383,7 @@ class AppData {
   List<ShiftType> shiftTypes;
   List<Staff> staff;
   Map<int, Map<String, int>> requirements; // 曜日(1-7) -> 区分ID -> 必要人数
+  Map<String, Map<String, int>> dayRequirements; // 日付（yyyy-MM-dd）-> 区分ID -> 必要人数。曜日ごとの標準を、その日だけ上書きする
   List<Period> periods;
   int nextId;
   List<TimeRecord> records; // 打刻の記録
@@ -401,6 +404,18 @@ class AppData {
   String newId(String prefix) => '$prefix${nextId++}';
 
   int need(int weekday, String typeId) => requirements[weekday]?[typeId] ?? 0;
+
+  static String dayKey(DateTime date) =>
+      '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+  /// その日の必要人数。日ごとの設定があればそれ、なければ曜日ごとの標準。
+  int needOn(DateTime date, String typeId) {
+    final o = dayRequirements[dayKey(date)];
+    if (o != null && o.containsKey(typeId)) return o[typeId]!;
+    return need(date.weekday, typeId);
+  }
+
+  bool hasDayOverride(DateTime date) => dayRequirements.containsKey(dayKey(date));
 
   ShiftType? typeById(String id) {
     for (final t in shiftTypes) {
@@ -424,6 +439,7 @@ class AppData {
         'shiftTypes': shiftTypes.map((e) => e.toJson()).toList(),
         'staff': staff.map((e) => e.toJson()).toList(),
         'requirements': requirements.map((k, v) => MapEntry(k.toString(), v)),
+        'dayRequirements': dayRequirements,
         'periods': periods.map((e) => e.toJson()).toList(),
         'nextId': nextId,
         'records': records.map((e) => e.toJson()).toList(),
@@ -453,6 +469,9 @@ class AppData {
       staff: ((j['staff'] as List?) ?? const []).map((e) => Staff.fromJson((e as Map).cast<String, dynamic>())).toList(),
       requirements: ((j['requirements'] as Map?) ?? const {}).map(
         (k, v) => MapEntry(int.parse(k as String), (v as Map).map((t, n) => MapEntry(t as String, n as int))),
+      ),
+      dayRequirements: ((j['dayRequirements'] as Map?) ?? const {}).map(
+        (k, v) => MapEntry(k as String, (v as Map).map((t, n) => MapEntry(t as String, n as int))),
       ),
       periods: ((j['periods'] as List?) ?? const [])
           .map((e) => Period.fromJson((e as Map).cast<String, dynamic>()))

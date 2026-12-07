@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../rules.dart';
 import 'common.dart';
+import 'daily_requirements_screen.dart';
 
 /// 必要人数（S05）。曜日×区分の人数を決める。
 class RequirementsScreen extends StatelessWidget {
@@ -20,6 +21,15 @@ class RequirementsScreen extends StatelessWidget {
           children: [
             Text(d.store?.closedOnHolidays == true ? '曜日ごとに、各区分に何人必要かを決めます。祝日は休みなので、枠を作りません。' : '曜日ごとに、各区分に何人必要かを決めます。', style: const TextStyle(fontSize: 13, color: C.muted)),
             const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DailyRequirementsScreen())),
+              icon: const Icon(Icons.calendar_month_outlined),
+              label: const Text('カレンダーで、日ごとに決める'),
+            ),
+            const SizedBox(height: 4),
+            const Text('特定の日だけ人数を変えたいときは、こちら。変えない日は、下の曜日ごとの標準になります。', style: TextStyle(fontSize: 12, color: C.muted)),
+            const SizedBox(height: 12),
+            const SectionLabel('曜日ごとの標準'),
             for (var wd = 1; wd <= 7; wd++)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),

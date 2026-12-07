@@ -17,7 +17,7 @@ class DayEditScreen extends StatelessWidget {
     final p = state.currentPeriod();
     final wd = p.date(day).weekday;
     final editable = p.status != PeriodStatus.published;
-    final totalNeed = d.shiftTypes.fold<int>(0, (a, t) => a + d.need(wd, t.id));
+    final totalNeed = d.shiftTypes.fold<int>(0, (a, t) => a + d.needOn(p.date(day), t.id));
     final totalFilled = p.assignments.where((a) => a.day == day).length;
 
     return Scaffold(
@@ -60,7 +60,7 @@ class _TypeBlock extends StatelessWidget {
     final state = AppScope.of(context);
     final d = state.data;
     final p = state.currentPeriod();
-    final need = d.need(p.date(day).weekday, type.id);
+    final need = d.needOn(p.date(day), type.id);
     final assigned = p.assignments.where((a) => a.day == day && a.shiftTypeId == type.id).toList();
     final short = assigned.length < need;
     final (bg, fg, _) = typeColors(type);

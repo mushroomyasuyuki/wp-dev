@@ -45,10 +45,11 @@ Avail? effectiveAvail(Period p, String staffId, int day) {
 }
 
 /// 休業日か。定休日の曜日、または「祝日は休む」設定のときの祝日。
-bool isClosed(AppData data, Period p, int day) {
+bool isClosed(AppData data, Period p, int day) => isClosedDate(data, p.date(day));
+
+bool isClosedDate(AppData data, DateTime date) {
   final s = data.store;
   if (s == null) return false;
-  final date = p.date(day);
   if (s.closedWeekdays.contains(date.weekday)) return true;
   return s.closedOnHolidays && isHoliday(date);
 }
@@ -158,9 +159,8 @@ ScheduleResult generateSchedule(AppData data, Period period, {int seed = 1}) {
   final slots = <(int, String)>[];
   for (var day = 1; day <= period.daysInMonth; day++) {
     if (isClosed(data, period, day)) continue;
-    final wd = period.date(day).weekday;
     for (final t in data.shiftTypes) {
-      final need = data.need(wd, t.id) - board.filled(day, t.id);
+      final need = data.needOn(period.date(day), t.id) - board.filled(day, t.id);
       for (var i = 0; i < need; i++) {
         slots.add((day, t.id));
       }
@@ -279,9 +279,8 @@ ScheduleResult evaluateSchedule(AppData data, Period period) {
   final shortages = <Shortage>[];
   for (var day = 1; day <= period.daysInMonth; day++) {
     if (isClosed(data, period, day)) continue;
-    final wd = period.date(day).weekday;
     for (final t in data.shiftTypes) {
-      final missing = data.need(wd, t.id) - board.filled(day, t.id);
+      final missing = data.needOn(period.date(day), t.id) - board.filled(day, t.id);
       if (missing > 0) {
         shortages.add(Shortage(day: day, typeId: t.id, missing: missing, reason: _reason(board, data, day, t.id)));
       }
