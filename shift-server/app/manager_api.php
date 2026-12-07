@@ -43,18 +43,60 @@ function authenticateManager(): array
         }
         $maxStaff = (int) $row['max_staff'];
     }
+    // 最後に接続した日時を残す（90日つながらないお店は、自動で消える）。1時間に1回だけ書く。
+    try {
+        db()->prepare('UPDATE stores SET last_seen_at = ? WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)')
+            ->execute([nowSql(), (int) $row['id'], now()->modify('-1 hour')->format('Y-m-d H:i:s')]);
+    } catch (\Throwable) {
+        // 古いテーブル（last_seen_at なし）でも、接続は止めない
+    }
     return ['id' => (int) $row['id'], 'name' => (string) $row['name'], 'maxStaff' => $maxStaff];
+}
+
+/**
+ * アプリが、はじめてスタッフにリンクを送るときに、お店を自動で作る（接続キーを返す）。
+ * 複数組織モードで、config.php に self_register_org_id（受け皿の組織のID）があるときだけ動く。
+ * 悪用を防ぐため、IPごと・全体の、1日の回数を制限する。
+ */
+function handleRegister(): never
+{
+    $orgId = (int) Config::get('self_register_org_id', 0);
+    if (!multiTenant() || $orgId < 1) {
+        throw new HttpError(404, '見つかりません。', 'not_found');
+    }
+    $ip = clientIp();
+    if (rateLimited('register-ip:' . $ip, 5, 86400) || rateLimited('register-all', (int) Config::get('self_register_per_day', 300), 86400)) {
+        throw new HttpError(429, '今日は、これ以上、新しく連携できません。明日、もう一度お試しください。', 'rate_limited');
+    }
+    $b = readJsonBody();
+    $name = cleanString($b['name'] ?? '', 60);
+    if ($name === '') {
+        $name = 'お店';
+    }
+    $st = db()->prepare('SELECT id, status, valid_until, id AS org_id, status AS org_status FROM organizations WHERE id = ?');
+    $st->execute([$orgId]);
+    $org = $st->fetch();
+    if (!$org || !orgIsActive($org)) {
+        throw new HttpError(503, 'いまは、新しく連携できません。', 'unavailable');
+    }
+    $key = newToken();
+    db()->prepare('INSERT INTO stores (org_id, name, key_hash, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)')
+        ->execute([$orgId, $name, hashToken($key), nowSql(), nowSql()]);
+    json(200, ['ok' => true, 'key' => $key, 'storeName' => $name, 'retentionDays' => RETENTION_DAYS]);
 }
 
 /** @param array<string,mixed> $store */
 function handleManager(string $method, string $path): never
 {
+    if ($method === 'POST' && $path === '/api/v1/register') {
+        handleRegister();
+    }
     $store = authenticateManager();
     $sid = $store['id'];
 
     // 接続の確認
     if ($method === 'POST' && $path === '/api/v1/connect') {
-        json(200, ['ok' => true, 'storeName' => $store['name'], 'serverTime' => now()->format(DATE_ATOM)]);
+        json(200, ['ok' => true, 'storeName' => $store['name'], 'serverTime' => now()->format(DATE_ATOM), 'retentionDays' => RETENTION_DAYS]);
     }
 
     // スタッフの登録・更新。新しいスタッフには、専用リンクのトークンを一度だけ返す。
@@ -136,7 +178,23 @@ function handleManager(string $method, string $path): never
         if ($year < 2020 || $year > 2100 || $month < 1 || $month > 12 || !in_array($status, ['collecting', 'draft', 'published'], true)) {
             throw new HttpError(400, '月の情報が正しくありません。', 'bad_request');
         }
-        $dim = daysInMonth($year, $month);
+        // 月をまたぐ期間（締め日が末日でない店）は、最初の日と最後の日を、日付で受け取る。
+        $startDate = null;
+        $endDate = null;
+        if (($b['startDate'] ?? null) !== null) {
+            $s0 = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) $b['startDate']);
+            $e0 = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) ($b['endDate'] ?? ''));
+            if (!$s0 || !$e0 || $s0->format('Y-m-d') !== $b['startDate'] || $e0->format('Y-m-d') !== $b['endDate']) {
+                throw new HttpError(400, '期間の日付が正しくありません。', 'bad_request');
+            }
+            $len = (int) $s0->diff($e0)->days + 1;
+            if ($e0 < $s0 || $len < 7 || $len > 31 || (int) $e0->format('Y') !== $year || (int) $e0->format('n') !== $month) {
+                throw new HttpError(400, '期間の日付が正しくありません。', 'bad_request');
+            }
+            $startDate = $s0->format('Y-m-d');
+            $endDate = $e0->format('Y-m-d');
+        }
+        $dim = $startDate !== null ? $len : daysInMonth($year, $month);
         $days = [];
         $in = $b['days'] ?? null;
         if (!is_array($in) || count($in) > 31) {
@@ -159,11 +217,12 @@ function handleManager(string $method, string $path): never
             $deadline = $dt->format('Y-m-d');
         }
         $allowAll = !empty($b['allowViewAll']) ? 1 : 0;
-        db()->prepare('INSERT INTO periods (store_id, ext_id, year, month, status, deadline, days_json, allow_view_all, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                       ON DUPLICATE KEY UPDATE year = VALUES(year), month = VALUES(month), status = VALUES(status), deadline = VALUES(deadline),
+        db()->prepare('INSERT INTO periods (store_id, ext_id, year, month, start_date, end_date, status, deadline, days_json, allow_view_all, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       ON DUPLICATE KEY UPDATE year = VALUES(year), month = VALUES(month), start_date = VALUES(start_date), end_date = VALUES(end_date),
+                         status = VALUES(status), deadline = VALUES(deadline),
                          days_json = VALUES(days_json), allow_view_all = VALUES(allow_view_all), updated_at = VALUES(updated_at)')
-            ->execute([$sid, $m[1], $year, $month, $status, $deadline, json_encode(array_values($days), JSON_UNESCAPED_UNICODE), $allowAll, nowSql()]);
+            ->execute([$sid, $m[1], $year, $month, $startDate, $endDate, $status, $deadline, json_encode(array_values($days), JSON_UNESCAPED_UNICODE), $allowAll, nowSql()]);
         if ($status !== 'published') {
             db()->prepare('UPDATE periods SET schedule_json = NULL, published_at = NULL WHERE store_id = ? AND ext_id = ?')->execute([$sid, $m[1]]);
         }
@@ -210,7 +269,7 @@ function handleManager(string $method, string $path): never
         if (count($types) < 1 || count($types) > 4) {
             throw new HttpError(400, '区分の数が正しくありません。', 'bad_request');
         }
-        $dim = daysInMonth((int) $p['year'], (int) $p['month']);
+        $dim = periodLength($p);
         $st = db()->prepare('SELECT ext_id FROM staff WHERE store_id = ? AND active = 1');
         $st->execute([$sid]);
         $known = array_flip(array_column($st->fetchAll(), 'ext_id'));

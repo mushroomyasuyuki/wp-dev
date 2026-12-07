@@ -10,6 +10,7 @@ use PDO;
 
 const MAX_BODY_BYTES = 262144; // 受け付ける本文の最大（256KB）
 const TZ = 'Asia/Tokyo';
+const RETENTION_DAYS = 90; // 店長のアプリが、これだけの日数つながらないと、そのお店のデータは自動で消える
 
 final class Config
 {
@@ -213,7 +214,49 @@ function h(string $s): string
     return htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+/** 期間の最初の日。月をまたぐ期間は start_date、ふつうの月は、その月の1日。 */
+function periodStart(array $p): \DateTimeImmutable
+{
+    $sd = (string) ($p['start_date'] ?? '');
+    if ($sd !== '') {
+        return new \DateTimeImmutable($sd);
+    }
+    return new \DateTimeImmutable(sprintf('%04d-%02d-01', (int) $p['year'], (int) $p['month']));
+}
+
+/** 期間の日数。 */
+function periodLength(array $p): int
+{
+    $ed = (string) ($p['end_date'] ?? '');
+    if ($ed !== '' && (string) ($p['start_date'] ?? '') !== '') {
+        return (int) periodStart($p)->diff(new \DateTimeImmutable($ed))->days + 1;
+    }
+    return daysInMonth((int) $p['year'], (int) $p['month']);
+}
+
+/** 期間の d 日目（1始まり）の、本当の日付。 */
+function periodDate(array $p, int $d): \DateTimeImmutable
+{
+    return periodStart($p)->modify('+' . ($d - 1) . ' days');
+}
+
 function daysInMonth(int $year, int $month): int
 {
     return (int) (new \DateTimeImmutable(sprintf('%04d-%02d-01', $year, $month)))->format('t');
+}
+
+/**
+ * 長くつながっていないお店のデータを、まとめて消す（スタッフ・希望・シフトも一緒に消える）。
+ * ①最後の接続から RETENTION_DAYS 日たったお店　②スタッフが1人もいないまま14日たったお店。
+ * 1日1回、cron から `php bin/admin.php cleanup` で呼ぶ。消したお店の数を返す。
+ */
+function purgeInactiveStores(?\DateTimeImmutable $at = null): int
+{
+    $at ??= now();
+    $limit = $at->modify('-' . RETENTION_DAYS . ' days')->format('Y-m-d H:i:s');
+    $emptyLimit = $at->modify('-14 days')->format('Y-m-d H:i:s');
+    $st = db()->prepare('DELETE FROM stores WHERE COALESCE(last_seen_at, created_at) < ?
+                         OR (COALESCE(last_seen_at, created_at) < ? AND NOT EXISTS (SELECT 1 FROM staff WHERE staff.store_id = stores.id))');
+    $st->execute([$limit, $emptyLimit]);
+    return $st->rowCount();
 }

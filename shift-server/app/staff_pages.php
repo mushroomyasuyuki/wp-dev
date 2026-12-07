@@ -72,12 +72,12 @@ function dayInfo(array $days, int $d): array
     return ['d' => $d, 'closed' => false, 'holiday' => null];
 }
 
-/** 日曜はじまりの月カレンダーの並び（空欄は null）。 */
-function monthCells(int $year, int $month): array
+/** 日曜はじまりのカレンダーの並び（空欄は null）。値は「期間の何日目か」。 */
+function periodCells(array $p): array
 {
-    $first = (int) (new \DateTimeImmutable(sprintf('%04d-%02d-01', $year, $month)))->format('w');
+    $first = (int) periodStart($p)->format('w');
     $cells = array_fill(0, $first, null);
-    for ($d = 1; $d <= daysInMonth($year, $month); $d++) {
+    for ($d = 1; $d <= periodLength($p); $d++) {
         $cells[] = $d;
     }
     while (count($cells) % 7 !== 0) {
@@ -86,9 +86,22 @@ function monthCells(int $year, int $month): array
     return $cells;
 }
 
-function weekdayOf(int $year, int $month, int $d): int
+function periodWeekday(array $p, int $d): int
 {
-    return (int) (new \DateTimeImmutable(sprintf('%04d-%02d-%02d', $year, $month, $d)))->format('w');
+    return (int) periodDate($p, $d)->format('w');
+}
+
+/** カレンダーに出す日の文字。月の最初の日と、期間の最初の日は「月/日」、ほかは日だけ。 */
+function dayLabel(array $p, int $d): string
+{
+    $dt = periodDate($p, $d);
+    return ($d === 1 || (int) $dt->format('j') === 1) && !empty($p['start_date']) ? $dt->format('n/j') : $dt->format('j');
+}
+
+/** 「月/日」の文字（リストなどに使う）。 */
+function dateText(array $p, int $d): string
+{
+    return periodDate($p, $d)->format('n/j');
 }
 
 function dateClass(int $wd, ?string $holiday): string
@@ -151,22 +164,22 @@ function renderAvailability(array $staff, array $p): string
     $html .= '<button type="button" class="btn ghost" data-action="weekend-ng"' . ($over ? ' disabled' : '') . '>土日だけ ×</button>';
     $html .= '</div>';
     $html .= '<div class="cal" role="group" aria-label="' . $month . '月のカレンダー">' . weekHeader() . '<div class="week-grid">';
-    foreach (monthCells($year, $month) as $d) {
+    foreach (periodCells($p) as $d) {
         if ($d === null) {
             $html .= '<div class="cell blank"></div>';
             continue;
         }
         $info = dayInfo($days, $d);
-        $wd = weekdayOf($year, $month, $d);
+        $wd = periodWeekday($p, $d);
         $cls = dateClass($wd, $info['holiday'] ?? null);
         if (!empty($info['closed'])) {
-            $html .= '<div class="cell closed"><span class="n ' . $cls . '">' . $d . '</span><span class="mk">休</span></div>';
+            $html .= '<div class="cell closed"><span class="n ' . $cls . '">' . h(dayLabel($p, $d)) . '</span><span class="mk">休</span></div>';
             continue;
         }
         $v = $cur[$d] ?? 0;
         $html .= '<button type="button" class="cell day v' . $v . '" data-day="' . $d . '" data-wd="' . $wd . '" data-v="' . $v . '"'
-            . ($over ? ' disabled' : '') . ' aria-label="' . $d . '日 ' . $labels[$v] . '">'
-            . '<span class="n ' . $cls . '">' . $d . '</span><span class="mk">' . $marks[$v] . '</span>'
+            . ($over ? ' disabled' : '') . ' aria-label="' . h(dateText($p, $d)) . ' ' . $labels[$v] . '">'
+            . '<span class="n ' . $cls . '">' . h(dayLabel($p, $d)) . '</span><span class="mk">' . $marks[$v] . '</span>'
             . (($info['holiday'] ?? null) ? '<span class="hol">' . h((string) $info['holiday']) . '</span>' : '')
             . '</button>';
     }
@@ -204,25 +217,25 @@ function renderSchedule(array $staff, array $p): string
     $html = '<section class="card"><h2>' . $month . '月のシフト（確定）</h2>';
     $html .= '<p class="stat"><b>' . count($mine) . '日</b> 出勤</p>';
     $html .= '<div class="cal" role="group" aria-label="' . $month . '月の自分のシフト">' . weekHeader() . '<div class="week-grid">';
-    foreach (monthCells($year, $month) as $d) {
+    foreach (periodCells($p) as $d) {
         if ($d === null) {
             $html .= '<div class="cell blank"></div>';
             continue;
         }
         $info = dayInfo($days, $d);
-        $wd = weekdayOf($year, $month, $d);
+        $wd = periodWeekday($p, $d);
         $cls = dateClass($wd, $info['holiday'] ?? null);
         if (!empty($info['closed'])) {
-            $html .= '<div class="cell closed"><span class="n ' . $cls . '">' . $d . '</span><span class="mk">休</span></div>';
+            $html .= '<div class="cell closed"><span class="n ' . $cls . '">' . h(dayLabel($p, $d)) . '</span><span class="mk">休</span></div>';
             continue;
         }
         if (isset($mine[$d])) {
             $a = $mine[$d][0];
             $t = $types[$a['type']];
             $mark = mb_substr((string) $t['name'], 0, 1, 'UTF-8');
-            $html .= '<div class="cell work ' . TYPE_PALETTE_CLASS[(int) $t['color']] . '"><span class="n ' . $cls . '">' . $d . '</span><span class="mk">' . h($mark) . '</span></div>';
+            $html .= '<div class="cell work ' . TYPE_PALETTE_CLASS[(int) $t['color']] . '"><span class="n ' . $cls . '">' . h(dayLabel($p, $d)) . '</span><span class="mk">' . h($mark) . '</span></div>';
         } else {
-            $html .= '<div class="cell off"><span class="n ' . $cls . '">' . $d . '</span>'
+            $html .= '<div class="cell off"><span class="n ' . $cls . '">' . h(dayLabel($p, $d)) . '</span>'
                 . (($info['holiday'] ?? null) ? '<span class="hol">' . h((string) $info['holiday']) . '</span>' : '') . '</div>';
         }
     }
@@ -238,11 +251,11 @@ function renderSchedule(array $staff, array $p): string
         $html .= '<h3>出勤日</h3><ul class="list">';
         ksort($mine);
         foreach ($mine as $d => $list) {
-            $wd = weekdayOf($year, $month, (int) $d);
+            $wd = periodWeekday($p, (int) $d);
             $info = dayInfo($days, (int) $d);
             foreach ($list as $a) {
                 $t = $types[$a['type']];
-                $html .= '<li><span class="' . dateClass($wd, $info['holiday'] ?? null) . '">' . $month . '/' . $d . '（' . WEEK_LABELS[$wd] . '）</span> '
+                $html .= '<li><span class="' . dateClass($wd, $info['holiday'] ?? null) . '">' . h(dateText($p, (int) $d)) . '（' . WEEK_LABELS[$wd] . '）</span> '
                     . h((string) $t['name']) . ' ' . hhmm((int) $t['start']) . '〜' . hhmm((int) $t['end']) . '</li>';
             }
         }
@@ -262,12 +275,12 @@ function renderSchedule(array $staff, array $p): string
         foreach ($snap['assignments'] as $a) {
             $byStaff[$a['staff']][(int) $a['day']] = $a['type'];
         }
-        $dim = daysInMonth($year, $month);
+        $dim = periodLength($p);
         $html .= '<details class="all"><summary>全員の表を見る</summary><div class="table-scroll"><table><thead><tr><th>名前</th>';
         for ($d = 1; $d <= $dim; $d++) {
-            $wd = weekdayOf($year, $month, $d);
+            $wd = periodWeekday($p, $d);
             $info = dayInfo($days, $d);
-            $html .= '<th class="' . dateClass($wd, $info['holiday'] ?? null) . '">' . $d . '<br>' . WEEK_LABELS[$wd] . '</th>';
+            $html .= '<th class="' . dateClass($wd, $info['holiday'] ?? null) . '">' . h(dayLabel($p, $d)) . '<br>' . WEEK_LABELS[$wd] . '</th>';
         }
         $html .= '</tr></thead><tbody>';
         foreach ($names as $ext => $name) {
@@ -373,7 +386,7 @@ function handleStaffSubmit(string $token): never
         throw new HttpError(409, '締切を過ぎたので、入力できません。', 'deadline');
     }
     $days = decodeDays((string) $p['days_json']);
-    $dim = daysInMonth((int) $p['year'], (int) $p['month']);
+    $dim = periodLength($p);
     $in = $b['days'] ?? null;
     if (!is_array($in) || count($in) > 31) {
         throw new HttpError(400, '日ごとの希望が正しくありません。', 'bad_request');

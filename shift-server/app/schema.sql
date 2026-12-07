@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS stores (
   name            VARCHAR(60)  NOT NULL,
   key_hash        CHAR(64)     NOT NULL,          -- 店長の接続キーのハッシュ（キーそのものは保存しない）
   created_at      DATETIME     NOT NULL,
+  last_seen_at    DATETIME     NULL,              -- 店長のアプリが最後に接続した日時（90日つながらないと、自動で消える）
   UNIQUE KEY uq_stores_key (key_hash)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -28,7 +29,9 @@ CREATE TABLE IF NOT EXISTS periods (
   store_id        INT UNSIGNED NOT NULL,
   ext_id          VARCHAR(40)  NOT NULL,
   year            SMALLINT     NOT NULL,
-  month           TINYINT      NOT NULL,
+  month           TINYINT      NOT NULL,          -- 期間の「終わる月」（締め日が末日なら、その月）
+  start_date      DATE         NULL,              -- 月をまたぐ期間の、最初の日（NULL なら、year/month の1日から末日まで）
+  end_date        DATE         NULL,              -- 月をまたぐ期間の、最後の日
   status          ENUM('collecting','draft','published') NOT NULL,
   deadline        DATE         NULL,              -- この日の終わりまで希望を出せる（日本時間）
   days_json       MEDIUMTEXT   NOT NULL,          -- 日ごとの休業・祝日名（アプリが決めた内容）

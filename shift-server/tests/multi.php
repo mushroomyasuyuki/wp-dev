@@ -15,7 +15,7 @@ foreach (glob($root . '/app/*.{php,sql}', GLOB_BRACE) as $f) {
     copy($f, $tmp . '/app/' . basename($f));
 }
 file_put_contents($tmp . '/app/config.php', '<?php return ' . var_export([
-    'db_dsn' => $dsn, 'db_user' => $user, 'db_pass' => $pass, 'pepper' => bin2hex(random_bytes(32)), 'multi_tenant' => true,
+    'db_dsn' => $dsn, 'db_user' => $user, 'db_pass' => $pass, 'pepper' => bin2hex(random_bytes(32)), 'multi_tenant' => true, 'self_register_org_id' => 3, 'self_register_per_day' => 8,
 ], true) . ';');
 
 $pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
@@ -190,6 +190,67 @@ check('組織Bを削除できる', $c === 0, $o);
 check('Bのキーとリンクは使えなくなる', http('POST', '/api/v1/connect', null, $auth($keyB))['status'] === 401 && http('GET', '/s/' . $tok['B']['s1'])['status'] === 404);
 check('Bのデータが残っていない', (int) $pdo->query("SELECT COUNT(*) FROM staff WHERE name IN ('ぼたん','ぶな')")->fetchColumn() === 0 && (int) $pdo->query("SELECT COUNT(*) FROM periods p JOIN stores s ON s.id=p.store_id WHERE s.name LIKE 'B店%'")->fetchColumn() === 0);
 check('Aのデータは残っている', http('POST', '/api/v1/connect', null, $auth($newA))['status'] === 200 && (int) $pdo->query("SELECT COUNT(*) FROM periods")->fetchColumn() === 1);
+
+echo "== 月をまたぐ期間（締め日が末日でない店） ==\n";
+$cross = ['year' => 2027, 'month' => 2, 'startDate' => '2027-01-21', 'endDate' => '2027-02-20', 'status' => 'collecting', 'deadline' => '2999-12-31', 'allowViewAll' => true,
+    'days' => array_map(fn ($d) => ['d' => $d, 'closed' => $d === 3, 'holiday' => null], range(1, 31))];
+cli('org:update', '1', '--max-staff=10');
+$rs = http('PUT', '/api/v1/staff', ['staff' => [['id' => 'x1', 'name' => 'ゆう', 'active' => true], ['id' => 'x2', 'name' => 'りん', 'active' => true]]], $auth($newA));
+$tx = $rs['json']['tokens'] ?? [];
+check('月をまたぐ期間を登録できる', http('PUT', '/api/v1/periods/px', $cross, $auth($newA))['status'] === 200);
+$r = http('GET', '/s/' . $tx['x1']);
+check('スタッフのページに「2月分」が出る', str_contains($r['body'], '2月分の希望を入力'));
+check('最初の日は「1/21」、月の変わり目は「2/1」と出る', str_contains($r['body'], '>1/21<') && str_contains($r['body'], '>2/1<') && str_contains($r['body'], '>31<'), '');
+check('1/21 は木曜（data-wd=4）で、期間の最初の日になる', (bool) preg_match('/data-day="1" data-wd="4"/', $r['body']));
+$r = http('POST', '/s/' . $tx['x1'] . '/availability', ['period' => 'px', 'days' => ['1' => 1, '2' => 3, '3' => 1, '31' => 2], 'note' => '']);
+check('31日目まで提出できる（休みの3日目は保存されない）', $r['status'] === 200 && ($r['json']['saved'] ?? -1) === 3, $r['body']);
+check('32日目は拒否', http('POST', '/s/' . $tx['x1'] . '/availability', ['period' => 'px', 'days' => ['32' => 1], 'note' => ''])['status'] === 400);
+$r = http('GET', '/api/v1/periods/px/availability', null, $auth($newA));
+check('取り込める', $r['status'] === 200 && count($r['json']['submissions'] ?? []) === 1);
+$bad = fn (array $over) => http('PUT', '/api/v1/periods/py', $over + $cross, $auth($newA))['status'];
+check('終わりが始まりより前は 400', $bad(['startDate' => '2027-02-20', 'endDate' => '2027-01-21']) === 400);
+check('32日以上の期間は 400', $bad(['startDate' => '2027-01-10', 'endDate' => '2027-02-20']) === 400);
+check('終わりの月が、year/month と合わないと 400', $bad(['month' => 3]) === 400);
+check('不正な日付は 400', $bad(['startDate' => '2027-02-30']) === 400);
+$sched = http('PUT', '/api/v1/periods/px/schedule', ['types' => $types, 'assignments' => [['day' => 31, 'staff' => 'x1', 'type' => 't1'], ['day' => 12, 'staff' => 'x2', 'type' => 't1']]], $auth($newA));
+check('確定シフトを公開できる（31日目まで）', $sched['status'] === 200, $sched['body']);
+$r = http('GET', '/s/' . $tx['x1']);
+check('確定シフトの出勤日は、本当の日付（2/20、2/1）で出る', str_contains($r['body'], '2/20（') && str_contains($r['body'], '2月のシフト（確定）'), '');
+check('ふつうの月（startDate なし）も、これまでどおり動く', http('PUT', '/api/v1/periods/p1', $period, $auth($newA))['status'] === 200 && str_contains(http('GET', '/s/' . $tx['x1'])['body'], '1月分の希望を入力'));
+
+echo "== お店の自動登録と、90日の自動削除 ==\n";
+$r = http('POST', '/api/v1/register', ['name' => '自動のお店']);
+$keyR = $r['json']['key'] ?? '';
+check('キーなしで、お店を自動で作れる（接続キーが返る）', $r['status'] === 200 && strlen($keyR) === 43 && ($r['json']['retentionDays'] ?? 0) === 90, $r['body']);
+$r = http('POST', '/api/v1/connect', null, $auth($keyR));
+check('自動で作ったお店で、つながる', $r['status'] === 200 && ($r['json']['storeName'] ?? '') === '自動のお店', $r['body']);
+check('キーは平文で保存されない', (int) $pdo->query("SELECT COUNT(*) FROM stores WHERE key_hash = '$keyR'")->fetchColumn() === 0);
+check('受け皿の組織（C）のお店になる', (int) $pdo->query("SELECT org_id FROM stores WHERE name = '自動のお店'")->fetchColumn() === 3);
+check('名前が空でも作れる（「お店」になる）', (http('POST', '/api/v1/register', [])['json']['storeName'] ?? '') === 'お店');
+check('JSONでない送り方は 415', http('POST', '/api/v1/register')['status'] === 415);
+for ($i = 0; $i < 3; $i++) { http('POST', '/api/v1/register', ['name' => "n$i"]); }
+check('同じIPからの登録は、1日5回まで（6回目は 429）', http('POST', '/api/v1/register', ['name' => 'over'])['status'] === 429);
+// 90日の自動削除
+$sidR = (int) $pdo->query("SELECT id FROM stores WHERE name = '自動のお店'")->fetchColumn();
+$put = http('PUT', '/api/v1/staff', ['staff' => [['id' => 's1', 'name' => 'たろう', 'active' => true]]], $auth($keyR));
+$tokR = $put['json']['tokens']['s1'] ?? '';
+check('自動のお店に、スタッフを登録できる', $put['status'] === 200 && strlen($tokR) === 43);
+$pdo->exec("UPDATE stores SET last_seen_at = DATE_SUB(NOW(), INTERVAL 89 DAY) WHERE id = $sidR");
+cli('cleanup');
+check('89日つながっていないお店は、消えない', (int) $pdo->query("SELECT COUNT(*) FROM stores WHERE id = $sidR")->fetchColumn() === 1);
+$pdo->exec("UPDATE stores SET last_seen_at = DATE_SUB(NOW(), INTERVAL 91 DAY) WHERE id = $sidR");
+[$c, $o] = cli('cleanup');
+check('91日つながっていないお店は、消える', $c === 0 && (int) $pdo->query("SELECT COUNT(*) FROM stores WHERE id = $sidR")->fetchColumn() === 0, $o);
+check('消えたお店の、キーとスタッフのリンクは使えない', http('POST', '/api/v1/connect', null, $auth($keyR))['status'] === 401 && http('GET', '/s/' . $tokR)['status'] === 404);
+check('スタッフのデータも残らない', (int) $pdo->query("SELECT COUNT(*) FROM staff WHERE name = 'たろう'")->fetchColumn() === 0);
+check('ほかのお店（A）は消えない', http('POST', '/api/v1/connect', null, $auth($newA))['status'] === 200);
+$pdo->exec("UPDATE stores SET last_seen_at = DATE_SUB(NOW(), INTERVAL 20 DAY), created_at = DATE_SUB(NOW(), INTERVAL 20 DAY) WHERE name = 'n0'");
+cli('cleanup');
+check('スタッフが1人もいないまま14日たったお店は、消える', (int) $pdo->query("SELECT COUNT(*) FROM stores WHERE name = 'n0'")->fetchColumn() === 0 && (int) $pdo->query("SELECT COUNT(*) FROM stores WHERE name = 'n1'")->fetchColumn() === 1);
+$before = $pdo->query("SELECT last_seen_at FROM stores WHERE name = 'A店'")->fetchColumn();
+$pdo->exec("UPDATE stores SET last_seen_at = DATE_SUB(NOW(), INTERVAL 5 DAY) WHERE name = 'A店'");
+http('POST', '/api/v1/connect', null, $auth($newA));
+check('つながるたびに、最終接続日が新しくなる', strtotime((string) $pdo->query("SELECT last_seen_at FROM stores WHERE name = 'A店'")->fetchColumn()) > time() - 3600);
 
 echo "== ウェブからの管理コマンド ==\n";
 check('/bin/admin.php は、ウェブから開けない', in_array(http('GET', '/bin/admin.php')['status'], [404, 403], true));

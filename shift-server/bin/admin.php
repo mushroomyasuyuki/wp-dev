@@ -10,6 +10,7 @@ declare(strict_types=1);
 //   php bin/admin.php store:add <組織ID> "お店の名前"        接続キーを表示（このときだけ）
 //   php bin/admin.php store:rotate <お店ID>                  接続キーを作り直す
 //   php bin/admin.php store:delete <お店ID> --yes
+//   php bin/admin.php cleanup                                90日つながっていないお店（と、スタッフのいない古いお店）を消す。毎日、cron で動かす
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -92,6 +93,15 @@ switch ($cmd) {
             $pdo->exec('ALTER TABLE stores ADD COLUMN org_id INT UNSIGNED NULL AFTER id');
             $pdo->exec('ALTER TABLE stores ADD KEY ix_stores_org (org_id)');
             $pdo->exec('ALTER TABLE stores ADD CONSTRAINT fk_stores_org FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE');
+        }
+        foreach ([['stores', 'last_seen_at', 'ALTER TABLE stores ADD COLUMN last_seen_at DATETIME NULL AFTER created_at'],
+                  ['periods', 'start_date', 'ALTER TABLE periods ADD COLUMN start_date DATE NULL AFTER month'],
+                  ['periods', 'end_date', 'ALTER TABLE periods ADD COLUMN end_date DATE NULL AFTER start_date']] as [$tbl, $col, $ddl]) {
+            $c = $pdo->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
+            $c->execute([$tbl, $col]);
+            if ((int) $c->fetchColumn() === 0) {
+                $pdo->exec($ddl);
+            }
         }
         echo "テーブルを用意しました。config.php に 'multi_tenant' => true を入れてください。\n";
         break;
@@ -196,6 +206,11 @@ switch ($cmd) {
             fail("お店 $id が見つかりません。");
         }
         echo "新しい接続キー（古いキーは、すぐ使えなくなります）:\n$key\n";
+        break;
+
+    case 'cleanup':
+        $n = ShiftServer\purgeInactiveStores();
+        echo "つながっていないお店を $n 件、消しました。\n";
         break;
 
     case 'store:delete':

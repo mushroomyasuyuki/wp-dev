@@ -17,4 +17,8 @@ return [
     // 複数の組織を預かる（VPS用）ときだけ、次の行の先頭の // を消す。
     // このときは setup_secret を使わず、bin/admin.php で組織とお店を作る（VPS.md を参照）。
     // 'multi_tenant' => true,
+    // アプリが、スタッフにリンクを送るときに、お店を自動で作れるようにする（VPS用）。
+    // 受け皿にする組織のID（bin/admin.php org:create で、お店の数の上限を大きくして作る）。1日の登録の上限も決められる。
+    // 'self_register_org_id' => 3,
+    // 'self_register_per_day' => 300,
 ];
