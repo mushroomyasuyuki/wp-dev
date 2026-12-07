@@ -396,4 +396,50 @@ void main() {
       expect(bad.store!.holidayExtraPercent, 100);
     });
   });
+
+  group('休日出勤の対象と手当', () {
+    Store store0({HolidayPay pay = HolidayPay.none}) => Store(name: 'x', industry: 'x', closedWeekdays: {3}, openMin: 0, closeMin: 0, holidayPay: pay);
+    final sun = DateTime(2027, 1, 10), sat = DateTime(2027, 1, 9), wed = DateTime(2027, 1, 6), thu = DateTime(2027, 1, 7);
+
+    test('対象の日を選べる（初期値は日曜と祝日）。土曜も、お店の休みの日も選べる', () {
+      final s = store0(pay: HolidayPay.extra)..holidayExtraPercent = 30;
+      expect(isHolidayWorkDay(s, sun), isTrue);
+      expect(isHolidayWorkDay(s, sat), isFalse);
+      expect(isHolidayWorkDay(s, wed), isFalse);
+      s.holidayDays.add('sat');
+      expect(holidayPremiumPercent(s, sat), 30);
+      s.holidayDays.add('closed');
+      expect(isHolidayWorkDay(s, wed), isTrue, reason: '定休日（水曜）');
+      setClosedOn(s, thu, true);
+      expect(isHolidayWorkDay(s, thu), isTrue, reason: '臨時休業');
+      setClosedOn(s, wed, false);
+      expect(isHolidayWorkDay(s, wed), isFalse, reason: '臨時営業の日は、休みではない');
+      s.holidayDays.clear();
+      expect(isHolidayWorkDay(s, sun), isFalse);
+    });
+
+    test('金額で決める：1時間あたり／1日あたり。実働が0なら0円。率の方は0%', () {
+      final h = store0(pay: HolidayPay.hourly)..holidayAmountYen = 200;
+      expect(holidayAllowanceYen(h, sun, 8 * 60), 1600);
+      expect(holidayAllowanceYen(h, sun, 90), 300);
+      expect(holidayAllowanceYen(h, sun, 0), 0);
+      expect(holidayAllowanceYen(h, DateTime(2027, 1, 5), 480), 0, reason: '対象の日ではない');
+      expect(holidayPremiumPercent(h, sun), 0);
+      final dly = store0(pay: HolidayPay.daily)..holidayAmountYen = 1500;
+      expect(holidayAllowanceYen(dly, sun, 60), 1500);
+      expect(holidayAllowanceYen(dly, sun, 600), 1500, reason: '1日あたりは、時間によらず同じ');
+      expect(holidayAllowanceYen(store0(), sun, 480), 0);
+      expect(isHolidayPaid(store0(), sun), isFalse, reason: '割増なしなら、対象外');
+    });
+
+    test('保存して読み込んでも、選んだ日と金額が残る。古いデータは、日曜と祝日で補う', () {
+      final s = store0(pay: HolidayPay.hourly)..holidayAmountYen = 250..holidayDays.addAll({'sat', 'closed'});
+      final back = Store.fromJson(jsonDecode(jsonEncode(s.toJson())) as Map<String, dynamic>);
+      expect(back.holidayDays, {'sun', 'hol', 'sat', 'closed'});
+      expect(back.holidayAmountYen, 250);
+      expect(back.holidayPay, HolidayPay.hourly);
+      final old = Store.fromJson({'name': 'x', 'industry': 'x', 'closed': [], 'open': 0, 'close': 0});
+      expect(old.holidayDays, {'sun', 'hol'});
+    });
+  });
 }

@@ -1,5 +1,8 @@
 // アプリとサーバーのやりとり。端末のデータの「正」は端末側にあり、サーバーには、スタッフのページに必要な分だけを送る。
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'app_state.dart';
@@ -105,6 +108,7 @@ class ServerSync {
     try {
       await c.connect();
       await pullPunches();
+      await autoPush();
     } on ServerException catch (e) {
       if (e.status == 401) {
         expired = true;
@@ -263,7 +267,84 @@ class ServerSync {
           (day: day, closed: isClosed(_d, p, day), holiday: holidayName(p.date(day))),
       ],
     );
+    if (!p.serverSynced) {
+      p.serverSynced = true;
+      await state.update((_) {});
+    }
   }
+
+  // ---- 変更の自動送信 ----
+
+  final Map<String, String> _sent = {}; // 期間ID -> 最後にサーバーへ送った内容の印
+  String? _sentStaff;
+  Timer? _timer;
+  int _retries = 0;
+
+  /// 送る内容の印（前回と同じなら、送らない）。
+  String _periodSig(Period p) => jsonEncode([
+        p.status.name,
+        p.supportsServer ? null : _ymd(p.start),
+        p.supportsServer ? null : _ymd(p.end),
+        p.deadline == null ? null : _ymd(p.deadline!),
+        _d.allowStaffViewAll,
+        [for (var day = 1; day <= p.length; day++) [isClosed(_d, p, day), holidayName(p.date(day))]],
+        if (p.status == PeriodStatus.published) ...[
+          [for (final t in _d.shiftTypes) [t.id, t.name, t.startMin, t.endMin, t.colorIndex]],
+          ([for (final a in p.assignments) [a.day, a.staffId, a.shiftTypeId]]..sort((a, b) => '$a'.compareTo('$b'))),
+        ],
+      ]);
+
+  String get _staffSig => jsonEncode([for (final s in _d.staff) [s.id, s.name, s.active]]);
+
+  /// 変更から少し待って（続けた操作をまとめて）、サーバーに送る。つながっていないときは、何もしない。
+  void scheduleAutoPush() {
+    if (!autoPushEnabled || !connected) return;
+    _timer?.cancel();
+    _timer = Timer(autoPushDelay, () => autoPush());
+  }
+
+  bool autoPushEnabled = true;
+  Duration autoPushDelay = const Duration(seconds: 3);
+
+  /// 一度でもスタッフのページに送った月と、スタッフの一覧のうち、サーバーと違うものを送る。
+  /// 通信できなかったときは、少し後で、また試す（最大5回。次に何かを変えたときや、アプリを開いたときにも試す）。
+  Future<void> autoPush() async {
+    final c = client;
+    if (c == null) return;
+    try {
+      final staff = _staffSig;
+      if (_sentStaff != staff) {
+        await syncStaff();
+        _sentStaff = staff;
+      }
+      for (final p in List<Period>.of(_d.periods)) {
+        if (!p.serverSynced) continue;
+        final sig = _periodSig(p);
+        if (_sent[p.id] == sig) continue;
+        if (p.status == PeriodStatus.published) {
+          await publish(p);
+        } else {
+          await syncPeriod(p);
+        }
+        _sent[p.id] = sig;
+      }
+      _retries = 0;
+    } on ServerException catch (e) {
+      if (e.status == 401) return; // 接続が消えている（touch が、お知らせを出す）
+      _retry();
+    } catch (_) {
+      _retry();
+    }
+  }
+
+  void _retry() {
+    if (_retries >= 5) return;
+    _retries++;
+    _timer?.cancel();
+    _timer = Timer(const Duration(seconds: 60), () => autoPush());
+  }
+
+  void dispose() => _timer?.cancel();
 
   /// スタッフがサーバーで出した希望を、取り込む。取り込んだ人数を返す。
   /// その人の希望は、サーバーの内容に置き換わる。

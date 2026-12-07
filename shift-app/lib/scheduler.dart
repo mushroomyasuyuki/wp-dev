@@ -12,6 +12,7 @@ import 'dart:math';
 
 import 'holidays.dart';
 import 'models.dart';
+import 'rules.dart';
 
 class Shortage {
   Shortage({required this.day, required this.typeId, required this.missing, required this.reason});
@@ -49,11 +50,7 @@ bool isClosed(AppData data, Period p, int day) => isClosedDate(data, p.date(day)
 
 bool isClosedDate(AppData data, DateTime date) {
   final s = data.store;
-  if (s == null) return false;
-  final key = AppData.dayKey(date);
-  if (s.openDates.contains(key)) return false; // 臨時営業
-  if (s.closedDates.contains(key)) return true; // 臨時休業
-  return isClosedByRule(s, date);
+  return s != null && storeClosedOn(s, date);
 }
 
 /// 日付ごとの例外を除いた、ふだんの休み（定休日の曜日、または「祝日は休む」のときの祝日）。

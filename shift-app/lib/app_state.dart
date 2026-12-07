@@ -67,6 +67,12 @@ class AppState extends ChangeNotifier {
     sync.touch().then((_) => notifyListeners()); // つながっていれば、最後の接続日を新しくする
   }
 
+  @override
+  void dispose() {
+    sync.dispose();
+    super.dispose();
+  }
+
   Future<void> save() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_key, jsonEncode(data.toJson()));
@@ -77,6 +83,7 @@ class AppState extends ChangeNotifier {
     change(data);
     notifyListeners();
     await save();
+    sync.scheduleAutoPush();
   }
 
   /// 次の期間（締め日が末日なら、次の月）を取得（なければ作る）。

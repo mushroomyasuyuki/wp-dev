@@ -14,7 +14,7 @@ String csvCell(String v) {
 
 String buildCsv(AppData data, Period p) {
   final rows = <List<String>>[
-    ['スタッフ', '日付', '曜日', '日の区分', '祝日名', '区分', '開始', '終了', '休憩（分）', '実働（時間）', '休日出勤', '休日割増率（%）'],
+    ['スタッフ', '日付', '曜日', '日の区分', '祝日名', '区分', '開始', '終了', '休憩（分）', '実働（時間）', '休日出勤', '休日割増率（%）', '休日手当（円）'],
   ];
   final sorted = [...p.assignments]
     ..sort((a, b) {
@@ -41,9 +41,10 @@ String buildCsv(AppData data, Period p) {
       hhmm(t.endMin),
       '${t.breakMin}',
       (t.workMin / 60).toStringAsFixed(2),
-      // 日曜・祝日に働いた分を休日出勤として扱う設定のときだけ「対象」にする。
-      premium > 0 ? '対象' : '対象外',
+      // 休日出勤の対象の日（設定で選んだ日）に働いた分を、設定が「割増なし」でないときだけ「対象」にする。
+      isHolidayPaid(store, date) ? '対象' : '対象外',
       '$premium',
+      '${holidayAllowanceYen(store, date, t.workMin)}',
     ]);
   }
   return '﻿${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n';
@@ -54,7 +55,7 @@ String buildAttendanceCsv(AppData data, int year, int month, DateTime now) {
   final rows = <List<String>>[
     [
       'スタッフ', '日付', '曜日', '日の区分', '祝日名', '予定の区分', '予定の開始', '予定の終了', '出勤（打刻）', '退勤（打刻）',
-      '出勤（丸め後）', '退勤（丸め後）', '休憩（分）', '実働（時間）', '深夜（時間）', '遅刻（分）', '早退（分）', '予定より長い（分）', '状態', '修正', '休日出勤', '休日割増率（%）',
+      '出勤（丸め後）', '退勤（丸め後）', '休憩（分）', '実働（時間）', '深夜（時間）', '遅刻（分）', '早退（分）', '予定より長い（分）', '状態', '修正', '休日出勤', '休日割増率（%）', '休日手当（円）',
     ],
   ];
   final list = monthAttendance(data, year, month, now)
@@ -89,8 +90,9 @@ String buildAttendanceCsv(AppData data, int year, int month, DateTime now) {
       '${a.overtimeMin}',
       a.forgotOut ? '退勤の打刻忘れ' : (a.stillWorking ? '出勤中' : ''),
       a.record.edited ? '修正あり' : '',
-      premium > 0 ? '対象' : '対象外',
+      a.workMin > 0 && isHolidayPaid(store, date) ? '対象' : '対象外',
       '$premium',
+      '${holidayAllowanceYen(store, date, a.workMin)}',
     ]);
   }
   return '\uFEFF${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n';

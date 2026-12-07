@@ -80,13 +80,15 @@ class EditLogEntry {
 
 /// 日曜・祝日に働いた分の給与の扱い（設計書 §21.4、§20.3 の 6-24）。
 /// none：通常どおり（割増なし）／extra：店独自の休日手当（率を指定）／legal：法定休日として35%。
-enum HolidayPay { none, extra, legal }
+enum HolidayPay { none, extra, legal, hourly, daily }
 
 extension HolidayPayLabel on HolidayPay {
   String get label => switch (this) {
         HolidayPay.none => '通常どおり（割増なし）',
         HolidayPay.extra => '休日手当として割増する（率を決める）',
         HolidayPay.legal => '法定休日として扱う（35%）',
+        HolidayPay.hourly => '金額で決める（1時間あたり）',
+        HolidayPay.daily => '金額で決める（1日あたり）',
       };
 }
 
@@ -158,6 +160,10 @@ class ShiftType {
   return (d.year, d.month);
 }
 
+/// 休日出勤の対象にできる日の種類。
+const holidayDayKeys = {'sun', 'sat', 'hol', 'closed'};
+const defaultHolidayDays = {'sun', 'hol'};
+
 class Store {
   Store({
     required this.name,
@@ -176,9 +182,12 @@ class Store {
     this.punchLat,
     this.punchLng,
     this.punchRadius = 200,
+    Set<String>? holidayDays,
+    this.holidayAmountYen = 0,
     Set<String>? closedDates,
     Set<String>? openDates,
-  })  : closedDates = closedDates ?? <String>{},
+  })  : holidayDays = holidayDays ?? {...defaultHolidayDays},
+        closedDates = closedDates ?? <String>{},
         openDates = openDates ?? <String>{};
 
   String name;
@@ -196,6 +205,8 @@ class Store {
   double? punchLat; // お店の場所。スタッフのページでの、GPSの打刻に使う（null=GPSでの打刻は、使わない）
   double? punchLng;
   int punchRadius; // 打刻できる距離（m）
+  Set<String> holidayDays; // 休日出勤の対象にする日：'sun' 日曜、'sat' 土曜、'hol' 祝日、'closed' 会社の休み
+  int holidayAmountYen; // 休日手当が金額のとき（1時間あたり／1日あたり）の円
   Set<String> closedDates; // 臨時休業の日（yyyy-MM-dd）。曜日の定休に、足して休みにする
   Set<String> openDates; // 臨時営業の日（yyyy-MM-dd）。定休日・祝日でも、この日は営業する
   int? deadlineDaysBefore; // 次の期間の希望の提出期限を、今の期間の締め日の何日前にするか（null=自動で決めない）
@@ -217,6 +228,8 @@ class Store {
         'punchLat': punchLat,
         'punchLng': punchLng,
         'punchRadius': punchRadius,
+        'holidayDays': holidayDays.toList()..sort(),
+        'holidayAmountYen': holidayAmountYen,
         'closedDates': closedDates.toList()..sort(),
         'openDates': openDates.toList()..sort(),
       };
@@ -239,6 +252,8 @@ class Store {
         punchLat: (j['punchLat'] as num?)?.toDouble(),
         punchLng: (j['punchLng'] as num?)?.toDouble(),
         punchRadius: ((j['punchRadius'] as int?) ?? 200).clamp(20, 2000),
+        holidayDays: j['holidayDays'] == null ? null : ((j['holidayDays'] as List).map((e) => '$e').where(holidayDayKeys.contains).toSet()),
+        holidayAmountYen: ((j['holidayAmountYen'] as int?) ?? 0).clamp(0, 1000000),
         closedDates: ((j['closedDates'] as List?) ?? const []).map((e) => '$e').toSet(),
         openDates: ((j['openDates'] as List?) ?? const []).map((e) => '$e').toSet(),
       );
@@ -338,6 +353,7 @@ class Period {
     Map<String, String>? notes,
     this.closingDay = 0,
     this.deadlineAuto = false,
+    this.serverSynced = false,
   })  : notes = notes ?? {},
         availability = availability ?? {},
         submitted = submitted ?? <String>{},
@@ -347,6 +363,7 @@ class Period {
   final int year; // 期間の終わる月（締め日が末日なら、その月）
   final int month;
   final int closingDay; // この期間を作ったときの締め日（0=末日）。あとで設定を変えても、作成済みの期間は変わらない
+  bool serverSynced; // スタッフのページ用に、サーバーへ送ったことがあるか（あれば、変更を自動で送る）
   bool deadlineAuto; // 提出期限を、設定から自動で入れたか（手で決めたら false）
   PeriodStatus status;
   UnsubmittedPolicy policy;
@@ -400,6 +417,7 @@ class Period {
         'submitted': submitted.toList(),
         'assignments': assignments.map((a) => a.toJson()).toList(),
         'publishedAt': publishedAt?.toIso8601String(),
+        'serverSynced': serverSynced,
         'deadline': deadline == null ? null : '${deadline!.year}-${deadline!.month.toString().padLeft(2, '0')}-${deadline!.day.toString().padLeft(2, '0')}',
         'notes': notes,
         'closingDay': closingDay,
@@ -422,6 +440,7 @@ class Period {
         assignments: ((j['assignments'] as List?) ?? const [])
             .map((e) => Assignment.fromJson((e as Map).cast<String, dynamic>()))
             .toList(),
+        serverSynced: (j['serverSynced'] as bool?) ?? false,
         publishedAt: j['publishedAt'] == null ? null : DateTime.tryParse(j['publishedAt'] as String),
         deadline: j['deadline'] == null ? null : DateTime.tryParse(j['deadline'] as String),
         notes: ((j['notes'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, '$v')),

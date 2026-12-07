@@ -202,7 +202,7 @@ Map<String, MonthTotal> totalsByStaff(AppData d, List<DayAttendance> list) {
     if (a.lateMin > 0) t.lateCount++;
     if (a.earlyLeaveMin > 0) t.earlyLeaveCount++;
     if (a.forgotOut) t.forgotCount++;
-    if (isHolidayWorkDay(a.date)) t.holidayWorkDays++;
+    if (d.store != null && isHolidayWorkDay(d.store!, a.date)) t.holidayWorkDays++;
   }
   return m;
 }

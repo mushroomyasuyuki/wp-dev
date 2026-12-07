@@ -70,18 +70,46 @@ String dayKindLabel(DayKind k) => switch (k) {
       DayKind.holiday => '祝日',
     };
 
-/// 日曜と祝日は「休日出勤」の対象になりうる日（土曜は含まない）。
-bool isHolidayWorkDay(DateTime date) => date.weekday == DateTime.sunday || isHoliday(date);
+/// お店が休みの日か（臨時休業・臨時営業、曜日の定休、「祝日は休む」を合わせた判定）。
+bool storeClosedOn(Store s, DateTime date) {
+  final key = AppData.dayKey(date);
+  if (s.openDates.contains(key)) return false;
+  if (s.closedDates.contains(key)) return true;
+  if (s.closedWeekdays.contains(date.weekday)) return true;
+  return s.closedOnHolidays && isHoliday(date);
+}
 
-/// その日に働いたときの休日割増率（%）。日曜・祝日以外は 0。
+/// 休日出勤の対象の日か。設定で選んだ日（日曜・土曜・祝日・会社の休み）。
+bool isHolidayWorkDay(Store s, DateTime date) {
+  final k = s.holidayDays;
+  if (date.weekday == DateTime.sunday && k.contains('sun')) return true;
+  if (date.weekday == DateTime.saturday && k.contains('sat')) return true;
+  if (isHoliday(date) && k.contains('hol')) return true;
+  return k.contains('closed') && storeClosedOn(s, date);
+}
+
+/// その日に働いたときの休日割増率（%）。対象の日でなければ 0。金額で決めているときも 0。
 /// 法定休日の割増は最低35%。店独自の休日手当は、設定した率を使う。
 int holidayPremiumPercent(Store store, DateTime date) {
-  if (!isHolidayWorkDay(date)) return 0;
+  if (!isHolidayWorkDay(store, date)) return 0;
   return switch (store.holidayPay) {
-    HolidayPay.none => 0,
+    HolidayPay.none || HolidayPay.hourly || HolidayPay.daily => 0,
     HolidayPay.extra => store.holidayExtraPercent,
     HolidayPay.legal => 35,
   };
 }
+
+/// その日に働いたときの休日手当（円）。金額で決めているときだけ。実働が0なら 0。
+int holidayAllowanceYen(Store store, DateTime date, int workMin) {
+  if (workMin <= 0 || !isHolidayWorkDay(store, date)) return 0;
+  return switch (store.holidayPay) {
+    HolidayPay.hourly => (store.holidayAmountYen * workMin / 60).round(),
+    HolidayPay.daily => store.holidayAmountYen,
+    _ => 0,
+  };
+}
+
+/// 休日出勤の「対象」になる働き方か（設定が「割増なし」なら、対象外）。
+bool isHolidayPaid(Store store, DateTime date) => store.holidayPay != HolidayPay.none && isHolidayWorkDay(store, date);
 
 const weekdayLabels = {1: '月', 2: '火', 3: '水', 4: '木', 5: '金', 6: '土', 7: '日'};

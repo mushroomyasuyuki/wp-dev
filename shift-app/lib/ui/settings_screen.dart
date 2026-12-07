@@ -11,7 +11,7 @@ import 'server_settings.dart';
 import 'web_punch.dart';
 import 'shift_type_editor.dart';
 
-const appVersion = '0.5.1';
+const appVersion = '0.6.0';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {
@@ -113,7 +113,7 @@ class SettingsScreen extends StatelessWidget {
             const SizedBox(height: 8),
             const Text('休みにした日の割当は、確定前の月から取り除かれます（確定済みの月は変わりません）。', style: TextStyle(fontSize: 11, color: C.muted)),
             const SizedBox(height: 16),
-            const SectionLabel('給与（休日出勤の扱い）'),
+            const SectionLabel('休日出勤の扱い（給与）'),
             HolidayPayEditor(store: store, onChanged: () => state.update((_) {})),
             const SizedBox(height: 16),
             const SectionLabel('サーバーとの連携（スタッフのページ）'),

@@ -140,7 +140,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                           '${e.value.days}日・実働 ${minutesLabel(e.value.workMin)}・深夜 ${minutesLabel(e.value.nightMin)}'
                           '${e.value.lateCount > 0 ? '・遅刻${e.value.lateCount}回' : ''}'
                           '${e.value.earlyLeaveCount > 0 ? '・早退${e.value.earlyLeaveCount}回' : ''}'
-                          '${e.value.holidayWorkDays > 0 ? '・日曜祝日${e.value.holidayWorkDays}日' : ''}',
+                          '${e.value.holidayWorkDays > 0 ? '・休日出勤${e.value.holidayWorkDays}日' : ''}',
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),

@@ -299,6 +299,44 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
       expect(jsonOfData(st), isNot(contains('accuracy')));
     });
 
+    test('自動で送る：休みの変更・スタッフの追加・確定シフトの修正が、手で送らなくても、スタッフのページに出る', () async {
+      final st = await newApp();
+      final sync = syncOf(st);
+      await sync.connect(server.baseUrl, key);
+      await sync.syncStaff();
+      final p = st.currentPeriod();
+      final tok = st.data.staffTokens[st.data.staff.first.id]!;
+      int closedCells(String html) => 'cell closed'.allMatches(html).length;
+      // まだ一度も送っていない月は、自動では送らない
+      await sync.autoPush();
+      expect(p.serverSynced, isFalse);
+      expect(await server.getPage(tok), isNot(contains('1月分の希望を入力')));
+      await sync.syncPeriod(p);
+      expect(p.serverSynced, isTrue);
+      final before = closedCells(await server.getPage(tok));
+      // 1/7（木）を臨時休業にする → 自動で反映
+      setClosedOn(st.data.store!, DateTime(2027, 1, 7), true);
+      await sync.autoPush();
+      expect(closedCells(await server.getPage(tok)), before + 1);
+      // 営業に戻す
+      setClosedOn(st.data.store!, DateTime(2027, 1, 7), false);
+      await sync.autoPush();
+      expect(closedCells(await server.getPage(tok)), before);
+      // 確定したシフトの修正も、そのまま出る
+      p.assignments = generateSchedule(st.data, p).assignments;
+      p.status = PeriodStatus.published;
+      await sync.autoPush();
+      expect(await server.getPage(tok), contains('1月のシフト（確定）'));
+      // 新しいスタッフのリンクも、自動で作られる
+      st.data.staff.add(Staff(id: st.data.newId('s'), name: 'あとから'));
+      await sync.autoPush();
+      expect(st.data.staffTokens.containsKey(st.data.staff.last.id), isTrue);
+      // 取り消し
+      p.status = PeriodStatus.draft;
+      await sync.autoPush();
+      expect(await server.getPage(tok), isNot(contains('1月のシフト（確定）')));
+    });
+
     test('通信できないとき（サーバーが止まっている）は、日本語の説明で失敗する', () async {
       final c = ServerClient(Uri.parse('http://127.0.0.1:9'), 'a' * 43, allowHttp: true, timeout: const Duration(seconds: 3));
       await expectLater(c.connect(), throwsA(predicate<ServerException>((e) => e.message.contains('つながりません'))));

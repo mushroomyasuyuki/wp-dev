@@ -135,6 +135,14 @@ class _PunchScreenState extends State<PunchScreen> {
                   ],
                 ),
               ),
+              if (storeClosedOn(d.store!, now))
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Notice(
+                    '今日は、お店の休みの日です。出勤の打刻もできます。${isHolidayWorkDay(d.store!, now) ? '（休日出勤として記録されます）' : ''}',
+                    kind: NoticeKind.info,
+                  ),
+                ),
               if (_result != null) _ResultBanner(_result!),
               Expanded(
                 child: staff.isEmpty
