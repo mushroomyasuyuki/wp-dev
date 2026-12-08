@@ -39,6 +39,10 @@ class MeishiApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: '名刺まるっと',
     debugShowCheckedModeBanner: false,
+    // 日付選択などの標準の部品を、日本語で表示する
+    locale: const Locale('ja', 'JP'),
+    supportedLocales: const [Locale('ja', 'JP')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: ThemeData(
       colorSchemeSeed: const Color(0xFF1565C0),
       useMaterial3: true,
