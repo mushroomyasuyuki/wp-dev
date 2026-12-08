@@ -137,7 +137,7 @@ class _ListScreenState extends State<ListScreen> {
       firstDate: DateTime(2000),
       lastDate: now,
       initialDateRange: _custom,
-      helpText: '登録した日の範囲を選ぶ',
+      helpText: '下へスライドでカレンダー選択',
       saveText: '決定',
     );
     if (r == null) return;
