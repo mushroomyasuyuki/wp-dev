@@ -10,7 +10,6 @@ import '../export_files.dart';
 import '../models.dart';
 import '../rules.dart';
 import 'common.dart';
-import 'pin_flows.dart';
 
 /// 勤怠一覧（店長が見る）。月ごとに、打刻の実績と、予定とのずれを一覧にする。
 class AttendanceScreen extends StatefulWidget {
@@ -63,8 +62,6 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
   Future<void> _add() async {
     final state = AppScope.of(context);
-    if (!await requireManager(context, state)) return;
-    if (!mounted) return;
     await Navigator.push(context, MaterialPageRoute(builder: (_) => RecordEditScreen(year: year, month: month, closingDay: state.data.store?.closingDay ?? 0)));
   }
 
@@ -195,8 +192,6 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     return InkWell(
       onTap: () async {
         final state = AppScope.of(context);
-        if (!await requireManager(context, state)) return;
-        if (!mounted) return;
         await Navigator.push(context, MaterialPageRoute(builder: (_) => RecordEditScreen(record: a.record, year: year, month: month, closingDay: state.data.store?.closingDay ?? 0)));
       },
       child: Container(

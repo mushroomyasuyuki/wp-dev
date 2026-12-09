@@ -42,8 +42,8 @@ class _Root extends StatelessWidget {
     }
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     if (state.data.store == null) return const SetupScreen();
-    // 打刻の画面を開いたまま閉じた場合は、開き直しても打刻の画面に戻る（店長のPINで終える）。
-    if (state.data.punchMode && state.data.hasManagerPin) return const PunchScreen();
+    // 打刻の画面を開いたまま閉じた場合は、開き直しても打刻の画面に戻る（確認の画面で終える）。
+    if (state.data.punchMode) return const PunchScreen();
     return const HomeScreen();
   }
 }

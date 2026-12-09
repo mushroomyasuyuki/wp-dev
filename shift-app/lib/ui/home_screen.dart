@@ -4,7 +4,6 @@ import '../models.dart';
 import 'attendance_screen.dart';
 import 'availability_screen.dart';
 import 'common.dart';
-import 'pin_flows.dart';
 import 'requirements_screen.dart';
 import 'result_screen.dart';
 import 'settings_screen.dart';
@@ -99,11 +98,6 @@ class HomeScreen extends StatelessWidget {
               onPressed: active.isEmpty
                   ? null
                   : () async {
-                      // 初めてのときは、店長のPINを決めてから打刻の画面にする。
-                      if (!state.data.hasManagerPin) {
-                        final ok = await setupManagerPin(context, state);
-                        if (!ok || !context.mounted) return;
-                      }
                       await state.update((d) => d.punchMode = true);
                     },
               icon: const Icon(Icons.access_time),

@@ -7,10 +7,9 @@ import '../attendance.dart';
 import '../models.dart';
 import '../rules.dart';
 import 'common.dart';
-import 'pin_flows.dart';
 
 /// 打刻の画面（スタッフが使う）。店長のスマホをこの画面にして、スタッフが自分で出勤・退勤を押す。
-/// 戻る操作では終えられない。終えるには店長のPINが要る。アプリを開き直しても、この画面に戻る。
+/// 戻る操作では終えられない。終えるときは、確認の画面で「終える」を押す。アプリを開き直しても、この画面に戻る。
 class PunchScreen extends StatefulWidget {
   const PunchScreen({super.key});
 
@@ -40,14 +39,6 @@ class _PunchScreenState extends State<PunchScreen> {
 
   Future<void> _onTapStaff(Staff s) async {
     final state = AppScope.of(context);
-    // 初めてのときは、本人がPINを決める。
-    if (!s.hasPin) {
-      final ok = await setStaffPinFlow(context, state, s);
-      if (!ok || !mounted) return;
-    } else {
-      final ok = await verifyStaffPin(context, state, s);
-      if (!ok || !mounted) return;
-    }
     final open = state.openRecordOf(s.id);
     final working = open != null;
     final choice = await showModalBottomSheet<bool>(
@@ -105,7 +96,7 @@ class _PunchScreenState extends State<PunchScreen> {
 
   Future<void> _exit() async {
     final state = AppScope.of(context);
-    final ok = await verifyManager(context, state, title: '打刻の画面を終えます。店長のPINを入れてください');
+    final ok = await confirmDialog(context, '打刻の画面を終えますか？', '店長のホーム画面に戻ります。', ok: '終える');
     if (!ok || !mounted) return;
     await state.update((d) => d.punchMode = false);
   }

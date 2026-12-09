@@ -6,12 +6,11 @@ import '../scheduler.dart';
 import 'common.dart';
 import 'closed_calendar.dart';
 import 'holiday_settings.dart';
-import 'pin_flows.dart';
 import 'server_settings.dart';
 import 'web_punch.dart';
 import 'shift_type_editor.dart';
 
-const appVersion = '0.6.0';
+const appVersion = '0.6.1';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {
@@ -167,17 +166,6 @@ class SettingsScreen extends StatelessWidget {
                     subtitle: const Text('勤務区分の休憩と、法律の目安（6時間超45分・8時間超60分）の大きいほう', style: TextStyle(fontSize: 12)),
                     value: store.autoBreak,
                     onChanged: (v) => state.update((_) => store.autoBreak = v),
-                  ),
-                  const Divider(),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('店長のPINを変える', style: TextStyle(fontSize: 14)),
-                    subtitle: Text(d.hasManagerPin ? '変えると、新しい引き継ぎコードが出ます' : 'まだ決めていません（打刻の画面にするときに決めます）', style: const TextStyle(fontSize: 12)),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () async {
-                      final ok = d.hasManagerPin ? await changeManagerPin(context, state) : await setupManagerPin(context, state);
-                      if (ok && context.mounted) toast(context, '店長のPINを決めました');
-                    },
                   ),
                 ],
               ),

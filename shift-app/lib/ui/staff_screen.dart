@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import '../rules.dart';
 import 'common.dart';
-import 'pin_flows.dart';
 
 const maxStaff = 30; // スタンダードの上限（設計書 §10）
 
@@ -198,31 +197,6 @@ class _StaffEditScreenState extends State<StaffEditScreen> {
                 subtitle: const Text('長期のお休みや退職のときはオフにします（記録は残ります）'),
                 value: active,
                 onChanged: (v) => setState(() => active = v),
-              ),
-            ],
-            if (widget.staff != null && widget.staff!.hasPin) ...[
-              const SizedBox(height: 16),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final state = AppScope.of(context);
-                  final s = widget.staff!;
-                  if (!await requireManager(context, state, title: '店長のPINを入れてください')) return;
-                  if (!context.mounted) return;
-                  final ok = await confirmDialog(context, '${s.name}さんの打刻のPINをリセットしますか？', '次に打刻するときに、本人が新しいPINを決めます。', ok: 'リセットする');
-                  if (!ok) return;
-                  await state.update((_) {
-                    s.pinHash = null;
-                    s.pinSalt = null;
-                    s.pinFails = 0;
-                    s.pinLockedUntil = null;
-                  });
-                  if (context.mounted) {
-                    toast(context, 'リセットしました');
-                    setState(() {});
-                  }
-                },
-                icon: const Icon(Icons.lock_reset),
-                label: const Text('打刻のPINをリセットする'),
               ),
             ],
             const SizedBox(height: 24),
