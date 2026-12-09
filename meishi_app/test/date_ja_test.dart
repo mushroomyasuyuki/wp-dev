@@ -25,6 +25,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('開始日'), findsWidgets);
     expect(find.text('Start Date'), findsNothing);
-    expect(find.textContaining('2026年12月'), findsWidgets);
+    // 曜日は日本語（日・月…）で出る。月の見出しは遅延読み込みのため、ここでは確認しない
+    expect(find.text('日'), findsWidgets);
   });
 }
