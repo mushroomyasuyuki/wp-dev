@@ -55,8 +55,10 @@ android {
         release {
             // 鍵があれば公開用の署名、なければテスト用の署名（端末で試すAPK用）
             signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // コードの縮小・難読化（DEX最適化）。保護ルールは proguard-rules.pro
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }
