@@ -163,3 +163,7 @@ sudo mariadb -e "DROP DATABASE shiftrestore"
 2. 新しいzipを展開して、`app/` `public/` `bin/` を上書き（config.php・.installed は触らない）。所有者は `chown -R www-data:www-data`。
 3. `cd /var/www/shift && sudo -u www-data php bin/admin.php migrate`（stores に punch_* と qr_hash、punches テーブルが増えます。何度実行しても安全）
 4. 設定ファイルの変更は、ありません。取り込み済みの打刻は、`cleanup`（毎日のcron）で3日後に消えます。
+
+## 変更：QRコードのページに、スタッフの名前の一覧（v0.4.1）
+- QRコードを読み込むと、そのお店のスタッフの表示名が並び、名前を押して打刻できる（GPSなし。専用リンクを先に開く必要はない）。
+- 入れ替えは、v0.4.0 と同じ手順（`app/` `public/` `bin/` を上書き）。`migrate` は不要（テーブルの変更なし）。

@@ -47,3 +47,8 @@ details.all{margin-top:12px}summary{cursor:pointer;min-height:44px;display:flex;
 th,td{border:1px solid var(--line);padding:4px 6px;text-align:center;white-space:nowrap}td.closed{background:var(--line)}tr.me th,tr.me td{outline:2px solid var(--accent)}
 .key{font:700 15px/1.6 ui-monospace,monospace;word-break:break-all;background:var(--accent-soft);padding:12px;border-radius:10px;user-select:all}
 [hidden]{display:none!important}
+
+.qr-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.qr-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line, #dfe3e8); }
+.qr-row:first-child { border-top: 0; }
+.qr-row .btn { min-width: 8em; }

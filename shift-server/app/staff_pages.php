@@ -531,6 +531,12 @@ function handleStaffPunch(string $token): never
             throw new HttpError(403, 'お店から離れているため、打刻できません。お店の近くで、もう一度押してください。', 'too_far');
         }
     }
+    recordPunch($staff, $kind, $via);
+}
+
+/** 打刻を1件、記録する（出勤中の二重の出勤・出勤していない退勤は断る）。成功の返事を返して終わる。 */
+function recordPunch(array $staff, string $kind, string $via): never
+{
     $last = lastPunch((int) $staff['id']);
     $working = $last !== null && $last['kind'] === 'in';
     $stale = $working && strtotime((string) $last['at'] . ' ' . TZ) < time() - 16 * 3600; // 退勤を押し忘れたまま、翌日になった
@@ -544,7 +550,7 @@ function handleStaffPunch(string $token): never
     json(200, ['ok' => true, 'kind' => $kind, 'time' => now()->format('H:i'), 'name' => (string) $staff['name']]);
 }
 
-/** お店に貼るQRコードを読み込んだときのページ。本人は、スマホに覚えさせた専用リンクで確かめる（名前の一覧は出さない）。 */
+/** お店に貼るQRコードを読み込んだときのページ。スタッフの名前の一覧が出て、自分の名前を押して打刻する（GPSなし・事前のリンクも要らない）。 */
 function handleQrPage(string $qr): never
 {
     $ip = clientIp();
@@ -564,14 +570,66 @@ function handleQrPage(string $qr): never
         }
         notFoundPage();
     }
+    $rows = db()->prepare('SELECT id, name FROM staff WHERE store_id = ? AND active = 1 ORDER BY id');
+    $rows->execute([(int) $store['id']]);
+    $list = '';
+    foreach ($rows->fetchAll() as $r) {
+        $last = lastPunch((int) $r['id']);
+        $working = $last !== null && $last['kind'] === 'in';
+        $since = $working ? substr((string) $last['at'], 11, 5) : '';
+        $list .= '<li class="qr-row" data-staff="' . (int) $r['id'] . '" data-working="' . ($working ? '1' : '0') . '">'
+            . '<div><strong>' . h((string) $r['name']) . '</strong><br><span class="muted small qr-status">' . ($working ? '出勤中です（' . h($since) . '〜）' : 'いまは、退勤しています。') . '</span></div>'
+            . '<button type="button" class="btn primary" data-action="qr-punch">' . ($working ? '退勤する' : '出勤する') . '</button></li>';
+    }
+    if ($list === '') {
+        $list = '<li class="muted">スタッフが、まだ登録されていません。</li>';
+    }
     $body = '<main class="wrap"><header><p class="muted">' . h((string) $store['name']) . '</p><h1>タイムカード</h1></header>'
         . '<section class="card" id="qr" data-qr="' . h($qr) . '">'
-        . '<p id="qr-state" class="muted">確認しています…</p>'
-        . '<button type="button" class="btn primary" data-action="qr-punch" hidden></button>'
-        . '<p id="punch-msg" class="msg" role="status" aria-live="polite"></p></section>'
-        . '<p class="muted small foot">はじめて使うときは、先に、お店からもらった、自分専用のページ（リンク）を、このスマホで一度、開いてください。</p></main>';
+        . '<p class="muted">自分の名前の、ボタンを押してください。</p>'
+        . '<ul class="qr-list">' . $list . '</ul>'
+        . '<p id="punch-msg" class="msg" role="status" aria-live="polite"></p></section></main>';
     securityHeaders(true);
     header('Content-Type: text/html; charset=utf-8');
     echo pageShell('タイムカード', $body);
     exit;
+}
+
+/** お店のQRコードのページからの打刻（名前を選ぶ。GPSなし）。 */
+function handleQrPunch(string $qr): never
+{
+    $ip = clientIp();
+    if (rateLimited('qr-punch:' . $ip, 120, 600)) {
+        throw new HttpError(429, '少したってから、もう一度お試しください。', 'rate_limited');
+    }
+    $origin = (string) ($_SERVER['HTTP_ORIGIN'] ?? '');
+    if ($origin !== '') {
+        $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+        if (parse_url($origin, PHP_URL_HOST) !== preg_replace('/:\d+$/', '', $host)) {
+            throw new HttpError(403, '送信元がちがいます。', 'forbidden');
+        }
+    }
+    $st = db()->prepare('SELECT id FROM stores WHERE qr_hash = ?');
+    $st->execute([hashToken($qr)]);
+    $store = isValidToken($qr) ? $st->fetch() : false;
+    if (!$store) {
+        rateLimited('qr-miss:' . $ip, 20, 600);
+        throw new HttpError(403, 'このQRコードは、使えなくなっています。お店の人に、確認してください。', 'qr_invalid');
+    }
+    if (rateLimited('qr-punch-store:' . hashToken($qr), 600, 600)) {
+        throw new HttpError(429, '少したってから、もう一度お試しください。', 'rate_limited');
+    }
+    $b = readJsonBody();
+    $kind = $b['kind'] ?? null;
+    $sid = $b['staffId'] ?? null;
+    if (($kind !== 'in' && $kind !== 'out') || !is_int($sid)) {
+        throw new HttpError(400, '出勤か退勤かが、正しくありません。', 'bad_request');
+    }
+    $q = db()->prepare('SELECT id, name FROM staff WHERE id = ? AND store_id = ? AND active = 1');
+    $q->execute([$sid, (int) $store['id']]);
+    $staff = $q->fetch();
+    if (!$staff) {
+        throw new HttpError(404, 'この名前は、使えなくなっています。ページを開き直してください。', 'not_found');
+    }
+    recordPunch($staff, $kind, 'qr');
 }

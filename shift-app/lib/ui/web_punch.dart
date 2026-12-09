@@ -113,7 +113,7 @@ class _WebPunchCardState extends State<WebPunchCard> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'お店に貼ったQRコードを、スタッフが読み込むと、GPSなしで打刻できます（スタッフは、先に、自分専用のページを、一度、開いておく必要があります）。'
+            'お店に貼ったQRコードを、スタッフが読み込むと、スタッフの名前の一覧が出ます。自分の名前を押すだけで、GPSなしで打刻できます（リンクを先に開く必要は、ありません）。QRコードを知っている人は、だれの名前でも打刻できます。'
             'QRコードの写真が外に出たときは、作り直してください（古いQRは、すぐ使えなくなります）。',
             style: TextStyle(fontSize: 12, color: C.muted, height: 1.6),
           ),

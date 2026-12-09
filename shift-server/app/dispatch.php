@@ -13,7 +13,7 @@ namespace ShiftServer;
  */
 function dispatch(string $method, string $path, ?callable $extra = null): void
 {
-    $isApi = str_starts_with($path, '/api/') || ($method === 'POST' && str_starts_with($path, '/s/')) || ($method === 'GET' && str_ends_with($path, '/punch'));
+    $isApi = str_starts_with($path, '/api/') || ($method === 'POST' && str_starts_with($path, '/s/')) || ($method === 'GET' && str_ends_with($path, '/punch')) || ($method === 'POST' && str_starts_with($path, '/q/'));
     try {
         if ($path === '/healthz' && $method === 'GET') {
             json(200, ['ok' => true]);
@@ -37,6 +37,9 @@ function dispatch(string $method, string $path, ?callable $extra = null): void
             if ($method === 'GET') {
                 handleStaffPunchState($m[1]);
             }
+        }
+        if (preg_match('#^/q/([A-Za-z0-9_-]{1,64})/punch$#', $path, $m) && $method === 'POST') {
+            handleQrPunch($m[1]);
         }
         if (preg_match('#^/q/([A-Za-z0-9_-]{1,64})$#', $path, $m) && $method === 'GET') {
             handleQrPage($m[1]);

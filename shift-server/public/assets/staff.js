@@ -134,43 +134,36 @@
     });
   }
 
-  // お店のQRコードでの打刻
+  // お店のQRコードでの打刻（名前の一覧から、自分の名前を押す）
   const qr = document.getElementById('qr');
   if (qr) {
-    const st = document.getElementById('qr-state');
-    const btn = qr.querySelector('[data-action="qr-punch"]');
-    let token = null;
-    try { token = localStorage.getItem(STORE_KEY); } catch (e) { token = null; }
-    let working = false;
-    const paint = (name, since) => {
-      st.textContent = name + 'さん：' + (working ? '出勤中です' + (since ? '（' + since + '〜）' : '') : 'いまは、退勤しています。');
-      btn.textContent = working ? '退勤する' : '出勤する';
-      btn.hidden = false;
-    };
-    const who = { name: '' };
-    if (!token) {
-      st.textContent = 'このスマホでは、まだ、自分専用のページを開いていません。お店からもらったリンクを、一度、開いてから、もう一度、QRコードを読み込んでください。';
-    } else {
-      fetch('/s/' + token + '/punch', { credentials: 'omit', referrerPolicy: 'no-referrer' }).then((r) => r.json()).then((d) => {
-        if (!d.ok) { st.textContent = '自分専用のリンクが、使えなくなっています。お店の人に、新しいリンクをもらってください。'; return; }
-        who.name = d.name; working = !!d.working; paint(d.name, d.since);
-      }).catch(() => { st.textContent = '通信できませんでした。電波のよい所で、もう一度お試しください。'; });
+    qr.querySelectorAll('.qr-row').forEach((row) => {
+      const btn = row.querySelector('[data-action="qr-punch"]');
+      const status = row.querySelector('.qr-status');
+      const name = row.querySelector('strong').textContent;
       btn.addEventListener('click', async () => {
+        const working = row.dataset.working === '1';
         btn.disabled = true;
         psay('送っています…', '');
         try {
-          const r = await sendPunch(token, { kind: working ? 'out' : 'in', qr: qr.dataset.qr });
-          if (r.ok) {
-            working = r.data.kind === 'in';
-            paint(who.name, r.data.time);
-            psay((working ? '出勤' : '退勤') + 'を記録しました（' + r.data.time + '）。', 'good');
+          const res = await fetch('/q/' + qr.dataset.qr + '/punch', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', referrerPolicy: 'no-referrer',
+            body: JSON.stringify({ kind: working ? 'out' : 'in', staffId: Number(row.dataset.staff) }),
+          });
+          const d = await res.json().catch(() => ({}));
+          if (res.ok && d.ok) {
+            const nowWorking = d.kind === 'in';
+            row.dataset.working = nowWorking ? '1' : '0';
+            status.textContent = nowWorking ? '出勤中です（' + d.time + '〜）' : 'いまは、退勤しています。';
+            btn.textContent = nowWorking ? '退勤する' : '出勤する';
+            psay(name + 'さん：' + (nowWorking ? '出勤' : '退勤') + 'を記録しました（' + d.time + '）。', 'good');
           } else {
-            psay(r.data.message || '打刻できませんでした。', 'err');
+            psay(d.message || '打刻できませんでした。', 'err');
           }
         } catch (e) {
           psay('通信できませんでした。電波のよい所で、もう一度お試しください。', 'err');
         } finally { btn.disabled = false; }
       });
-    }
+    });
   }
 })();
