@@ -12,6 +12,10 @@ final plan = PlanService();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 画面は縦向きに固定する（横にすると一覧が操作しづらいため）
+  await SystemChrome.setPreferredOrientations(const [
+    DeviceOrientation.portraitUp,
+  ]);
   // 文字の読み(ふりがな)の辞書(Kuromoji / IPA辞書)の著作権表示を、アプリのライセンス画面に載せる
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(
