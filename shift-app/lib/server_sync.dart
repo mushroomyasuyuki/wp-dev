@@ -409,6 +409,7 @@ class ServerSync {
       if (!connected) return;
       try {
         await pullPunches();
+        await pullAllAvailability();
       } catch (_) {}
     }
 
@@ -416,31 +417,61 @@ class ServerSync {
     _pollTimer = Timer.periodic(every, (_) => tick());
   }
 
+  /// 画面の下に出すお知らせ（自動の取り込みなど）。アプリが設定する。
+  void Function(String text)? notify;
+
   /// スタッフがサーバーで出した希望を、取り込む。取り込んだ人数を返す。
   /// その人の希望は、サーバーの内容に置き換わる。
-  Future<int> pullAvailability(Period p) async {
+  /// [onlyNew] が true なら、前回と同じ提出（提出日時が同じ）は取り込まない。
+  /// 店長が手で直した内容は、スタッフが出し直すまで、残る。
+  Future<int> pullAvailability(Period p, {bool onlyNew = false}) async {
     final c = client;
     if (c == null) throw ServerException('サーバーにつながっていません。');
     final subs = await c.getAvailability(p.id);
-    var n = 0;
+    final replaced = <String>[]; // 店長が入れていた内容を、置き換えた人
+    final fresh = <String>[];
     await state.update((d) {
       for (final s in subs) {
-        if (d.staffById(s.staffId) == null) continue;
-        p.availability[s.staffId] = {
-          for (final e in s.days.entries) if (e.key <= p.length) e.key: Avail.values[e.value - 1],
-        };
-        p.availTimes[s.staffId] = {for (final e in s.times.entries) if (e.key <= p.length && p.availability[s.staffId]![e.key] != Avail.ng) e.key: e.value};
+        final staff = d.staffById(s.staffId);
+        if (staff == null) continue;
+        if (onlyNew && s.submittedAt.isNotEmpty && p.pulledAt[s.staffId] == s.submittedAt) continue;
+        final before = p.availability[s.staffId];
+        final newDays = {for (final e in s.days.entries) if (e.key <= p.length) e.key: Avail.values[e.value - 1]};
+        final newTimes = {for (final e in s.times.entries) if (e.key <= p.length && newDays[e.key] != null && newDays[e.key] != Avail.ng) e.key: e.value};
+        final changed = before != null && before.isNotEmpty && (!_sameDays(before, newDays) || !_sameTimes(p.availTimes[s.staffId] ?? const {}, newTimes));
+        p.availability[s.staffId] = newDays;
+        p.availTimes[s.staffId] = newTimes;
         p.submitted.add(s.staffId);
+        if (s.submittedAt.isNotEmpty) p.pulledAt[s.staffId] = s.submittedAt;
         final note = cleanText(s.note, max: 200);
         if (note.isEmpty) {
           p.notes.remove(s.staffId);
         } else {
           p.notes[s.staffId] = note;
         }
-        n++;
+        (changed ? replaced : fresh).add(staff.name);
       }
     });
-    return n;
+    final all = [...fresh, ...replaced];
+    if (onlyNew && all.isNotEmpty) {
+      final names = all.length <= 3 ? all.map((n) => '$nさん').join('、') : '${all.length}人';
+      notify?.call('$namesの希望を取り込みました${replaced.isEmpty ? '' : '（店長が入れた内容は、置き換わりました）'}');
+    }
+    return all.length;
+  }
+
+  bool _sameDays(Map<int, Avail> a, Map<int, Avail> b) => a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
+  bool _sameTimes(Map<int, (int, int)> a, Map<int, (int, int)> b) => a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
+
+  /// 受付中・作成中の月（終わった月は除く）の希望を、すべて取り込む。通信できなくても、何も出さない。
+  Future<void> pullAllAvailability() async {
+    if (client == null) return;
+    for (final p in List<Period>.of(_d.periods)) {
+      if (!p.serverSynced || p.status == PeriodStatus.published || state.isPastPeriod(p)) continue;
+      try {
+        await pullAvailability(p, onlyNew: true);
+      } catch (_) {}
+    }
   }
 
   /// 確定したシフトを、スタッフのページに公開する。

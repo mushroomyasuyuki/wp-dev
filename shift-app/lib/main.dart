@@ -12,6 +12,7 @@ import 'ui/setup_screen.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   final state = AppState();
+  state.sync.notify = (t) => rootMessengerKey.currentState?.showSnackBar(SnackBar(content: Text(t), behavior: SnackBarBehavior.floating));
   runApp(AppScope(state: state, child: const ShiftApp()));
   state.load();
   cleanupExportFiles();
@@ -24,6 +25,7 @@ class ShiftApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'シフト作成',
+      scaffoldMessengerKey: rootMessengerKey,
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       locale: const Locale('ja'),

@@ -281,7 +281,7 @@ class ServerClient {
           times[day] = (v[0] as int, v[1] as int);
         }
       }
-      out.add(SubmittedAvailability(staffId: '${e['staff']}', days: days, times: times, note: '${e['note'] ?? ''}'));
+      out.add(SubmittedAvailability(staffId: '${e['staff']}', days: days, times: times, note: '${e['note'] ?? ''}', submittedAt: '${e['submittedAt'] ?? ''}'));
     }
     return out;
   }
@@ -299,11 +299,12 @@ class ServerClient {
 }
 
 class SubmittedAvailability {
-  SubmittedAvailability({required this.staffId, required this.days, this.times = const {}, required this.note});
+  SubmittedAvailability({required this.staffId, required this.days, this.times = const {}, required this.note, this.submittedAt = ''});
   final String staffId;
   final Map<int, int> days; // 日 → 1=○ 2=△ 3=×
   final Map<int, (int, int)> times; // 日 → 出られる時間帯（0時からの分）。なければ終日
   final String note;
+  final String submittedAt; // サーバーでの提出日時（同じ提出かどうかを見分ける）
 }
 
 /// スタッフのページで押された打刻。

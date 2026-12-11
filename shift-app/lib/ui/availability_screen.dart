@@ -116,6 +116,7 @@ class _ServerPanelState extends State<_ServerPanel> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _run(() async {
             await sync.syncStaff();
             await sync.syncPeriod(widget.period);
+            await sync.pullAllAvailability(); // スタッフが出した希望を、いま取り込む
           }));
     }
   }
@@ -238,20 +239,8 @@ class _ServerPanelState extends State<_ServerPanel> {
                   ],
                 ),
               ),
-              OutlinedButton.icon(
-                onPressed: busy
-                    ? null
-                    : () => _run(() async {
-                          await sync.syncStaff();
-                          await sync.syncPeriod(p);
-                          final n = await sync.pullAvailability(p);
-                          if (mounted) setState(() => info = n == 0 ? 'まだ、サーバーに出された希望はありません。' : '$n人分の希望を取り込みました。');
-                        }),
-                icon: const Icon(Icons.cloud_download_outlined),
-                label: Text(busy ? '通信しています…' : 'サーバーから希望を取り込む'),
-              ),
               const SizedBox(height: 4),
-              const Text('取り込むと、その人の希望は、サーバーの内容に置き換わります。', style: TextStyle(fontSize: 11, color: C.muted)),
+              const Text('スタッフが出した希望は、自動で取り込まれます。店長が代わりに入れた内容は、スタッフが出し直すまで残ります。', style: TextStyle(fontSize: 12, color: C.muted)),
             ],
             const SizedBox(height: 8),
             const SectionLabel('専用リンクを送る'),
@@ -382,6 +371,10 @@ class _AvailabilityEditScreenState extends State<AvailabilityEditScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (AppScope.of(context).sync.connected) ...[
+              const Notice('スタッフが自分のページで出し直すと、ここで入れた内容は、スタッフの内容に置き換わります（自動で取り込まれます）。', kind: NoticeKind.warn),
+              const SizedBox(height: 12),
+            ],
             Row(
               children: [
                 Expanded(

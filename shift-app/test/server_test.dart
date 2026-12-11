@@ -357,6 +357,35 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
       expect(await server.getPage(tok), contains('新しい名前の店'));
     });
 
+    test('自動取り込み：同じ提出は取り込み直さない（店長が手で直した内容が残る）。出し直したら置き換わり、お知らせが出る', () async {
+      final st = await newApp();
+      final sync = syncOf(st);
+      final notices = <String>[];
+      sync.notify = notices.add;
+      await sync.connect(server.baseUrl, key);
+      await sync.syncStaff();
+      final p = st.currentPeriod();
+      await sync.syncPeriod(p);
+      final yasu = st.data.staff.first;
+      final tok = st.data.staffTokens[yasu.id]!;
+      await server.submitAsStaff(tok, p.id, {'1': 1, '2': 2});
+      await sync.pullAllAvailability();
+      expect(p.availability[yasu.id], {1: Avail.ok, 2: Avail.maybe});
+      expect(notices.single, contains('の希望を取り込みました'));
+      expect(notices.single, isNot(contains('置き換わりました')));
+      // 店長が、電話で聞いて、手で直す
+      p.availability[yasu.id] = {1: Avail.ng, 2: Avail.ok, 3: Avail.ok};
+      await sync.pullAllAvailability();
+      expect(p.availability[yasu.id], {1: Avail.ng, 2: Avail.ok, 3: Avail.ok}, reason: '同じ提出は、取り込み直さない');
+      expect(notices.length, 1);
+      // スタッフが出し直した（提出日時が変わる）
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      await server.submitAsStaff(tok, p.id, {'1': 1, '4': 1});
+      await sync.pullAllAvailability();
+      expect(p.availability[yasu.id], {1: Avail.ok, 4: Avail.ok}, reason: '出し直したら、スタッフの内容に置き換わる');
+      expect(notices.last, contains('店長が入れた内容は、置き換わりました'));
+    });
+
     test('見本の過去シフト：サーバーにも送られ、スタッフのページで過去の月へ移れる。消すとサーバーからも消える', () async {
       final st = await newApp();
       final today = DateTime.now();

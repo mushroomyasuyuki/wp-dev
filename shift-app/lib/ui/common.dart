@@ -222,6 +222,9 @@ Future<bool> confirmDialog(BuildContext context, String title, String body, {Str
   return r ?? false;
 }
 
+/// アプリ全体で使う、画面下のお知らせの出し先（自動の取り込みなど、画面を持たない処理から出す）。
+final rootMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
 void toast(BuildContext context, String text) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
 }

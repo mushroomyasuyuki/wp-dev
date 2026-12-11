@@ -355,7 +355,9 @@ class Period {
     this.closingDay = 0,
     this.deadlineAuto = false,
     this.serverSynced = false,
+    Map<String, String>? pulledAt,
   })  : notes = notes ?? {},
+        pulledAt = pulledAt ?? {},
         availability = availability ?? {},
         availTimes = availTimes ?? {},
         submitted = submitted ?? <String>{},
@@ -365,6 +367,7 @@ class Period {
   final int year; // 期間の終わる月（締め日が末日なら、その月）
   final int month;
   final int closingDay; // この期間を作ったときの締め日（0=末日）。あとで設定を変えても、作成済みの期間は変わらない
+  Map<String, String> pulledAt; // staffId -> 最後に取り込んだ、サーバーでの提出日時（同じ提出は、取り込み直さない）
   bool serverSynced; // スタッフのページ用に、サーバーへ送ったことがあるか（あれば、変更を自動で送る）
   bool deadlineAuto; // 提出期限を、設定から自動で入れたか（手で決めたら false）
   PeriodStatus status;
@@ -426,6 +429,7 @@ class Period {
         'notes': notes,
         'closingDay': closingDay,
         'deadlineAuto': deadlineAuto,
+        'pulledAt': pulledAt,
       };
 
   factory Period.fromJson(Map<String, dynamic> j) => Period(
@@ -453,6 +457,7 @@ class Period {
         notes: ((j['notes'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, '$v')),
         closingDay: (j['closingDay'] as int?) ?? 0,
         deadlineAuto: (j['deadlineAuto'] as bool?) ?? false,
+        pulledAt: ((j['pulledAt'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, v as String)),
       );
 }
 
