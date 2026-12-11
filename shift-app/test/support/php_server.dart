@@ -68,7 +68,7 @@ class PhpServer {
     final reset = await Process.run('php', [
       '-r',
       "\$p=new PDO('$dsn','$user','$pass');\$p->exec('SET FOREIGN_KEY_CHECKS=0');"
-          "foreach(['punches','availability','submissions','periods','staff','stores','rate_limits'] as \$t)\$p->exec('DROP TABLE IF EXISTS '.\$t);"
+          "foreach(['attendance','punches','availability','submissions','periods','staff','stores','rate_limits'] as \$t)\$p->exec('DROP TABLE IF EXISTS '.\$t);"
     ]);
     if (reset.exitCode != 0) throw StateError('データベースの準備に失敗: ${reset.stderr}');
     final port = 20000 + Random().nextInt(20000);
@@ -92,7 +92,7 @@ class PhpServer {
     final r = await Process.run('php', [
       '-r',
       "\$p=new PDO('$dsn','$user','$pass');\$p->exec('SET FOREIGN_KEY_CHECKS=0');"
-          "foreach(['punches','availability','submissions','periods','staff','stores','rate_limits'] as \$t)\$p->exec('DROP TABLE IF EXISTS '.\$t);"
+          "foreach(['attendance','punches','availability','submissions','periods','staff','stores','rate_limits'] as \$t)\$p->exec('DROP TABLE IF EXISTS '.\$t);"
     ]);
     if (r.exitCode != 0) throw StateError('データベースを空にできませんでした: ${r.stderr}');
     final lock = File('${dir.path}/app/.installed');
@@ -150,10 +150,10 @@ class PhpServer {
     }
   }
 
-  Future<String> getPage(String token) async {
+  Future<String> getPage(String token, {String query = ''}) async {
     final c = HttpClient();
     try {
-      final req = await c.getUrl(Uri.parse('$baseUrl/s/$token'));
+      final req = await c.getUrl(Uri.parse('$baseUrl/s/$token$query'));
       final res = await req.close();
       return await res.transform(utf8.decoder).join();
     } finally {

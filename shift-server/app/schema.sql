@@ -87,3 +87,18 @@ CREATE TABLE IF NOT EXISTS punches (
   KEY ix_punches_staff (staff_id, id),
   CONSTRAINT fk_punches_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- スタッフが自分で見る、勤怠の実績（店長のアプリが送る。日付・出勤・退勤・実働時間だけ。時給は、含まない）
+CREATE TABLE IF NOT EXISTS attendance (
+  id              INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  staff_id        INT UNSIGNED NOT NULL,
+  rec_id          VARCHAR(40)  NOT NULL,          -- アプリ側の記録ID
+  work_date       DATE         NOT NULL,          -- 出勤した日
+  in_at           DATETIME     NOT NULL,          -- 日本時間
+  out_at          DATETIME     NULL,
+  work_min        SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  state           VARCHAR(8)   NOT NULL DEFAULT 'ok',  -- ok / forgot（退勤の打刻忘れ）/ working（出勤中）
+  UNIQUE KEY uq_att (staff_id, rec_id),
+  KEY ix_att_date (staff_id, work_date),
+  CONSTRAINT fk_att_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

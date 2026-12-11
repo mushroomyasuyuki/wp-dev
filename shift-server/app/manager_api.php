@@ -169,6 +169,72 @@ function handleManager(string $method, string $path): never
         json(200, ['ok' => true]);
     }
 
+    // 勤怠の実績（スタッフが自分のページで見る）。月ごとに、まとめて置き換える。
+    if ($method === 'PUT' && $path === '/api/v1/attendance') {
+        $b = readJsonBody();
+        $month = $b['month'] ?? '';
+        if (!is_string($month) || !preg_match('/^(\d{4})-(0[1-9]|1[0-2])$/', $month)) {
+            throw new HttpError(400, '月の指定が正しくありません。', 'bad_request');
+        }
+        $first = $month . '-01';
+        $nowD = now();
+        if ($first < $nowD->modify('-14 months')->format('Y-m-01') || $first > $nowD->modify('+1 month')->format('Y-m-01')) {
+            throw new HttpError(400, 'その月は、受け付けていません。', 'bad_request');
+        }
+        $records = $b['records'] ?? null;
+        if (!is_array($records) || count($records) > 3000) {
+            throw new HttpError(400, '記録の数が正しくありません。', 'bad_request');
+        }
+        $map = [];
+        $q = db()->prepare('SELECT id, ext_id FROM staff WHERE store_id = ?');
+        $q->execute([$sid]);
+        foreach ($q->fetchAll() as $r) {
+            $map[(string) $r['ext_id']] = (int) $r['id'];
+        }
+        $rows = [];
+        foreach ($records as $r) {
+            if (!is_array($r)) {
+                throw new HttpError(400, '記録が正しくありません。', 'bad_request');
+            }
+            $id = cleanString($r['id'] ?? '', 40);
+            $stf = $map[(string) ($r['staff'] ?? '')] ?? null;
+            $in = $r['in'] ?? null;
+            $out = $r['out'] ?? null;
+            $wm = $r['workMin'] ?? null;
+            $state = $r['state'] ?? 'ok';
+            $okFmt = fn($v) => is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/', $v) && strtotime($v) !== false;
+            if ($id === '' || !$okFmt($in) || substr($in, 0, 7) !== $month || ($out !== null && !$okFmt($out)) || !is_int($wm) || $wm < 0 || $wm > 1440 || !in_array($state, ['ok', 'forgot', 'working'], true)) {
+                throw new HttpError(400, '記録が正しくありません。', 'bad_request');
+            }
+            if ($stf === null) {
+                continue; // サーバーにいないスタッフは、飛ばす
+            }
+            $rows[] = [$stf, $id, substr($in, 0, 10), $in . ':00', $out === null ? null : $out . ':00', $wm, $state];
+        }
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $del = $pdo->prepare('DELETE a FROM attendance a JOIN staff s ON s.id = a.staff_id WHERE s.store_id = ? AND a.work_date >= ? AND a.work_date <= LAST_DAY(?)');
+            $del->execute([$sid, $first, $first]);
+            $ins = $pdo->prepare('INSERT INTO attendance (staff_id, rec_id, work_date, in_at, out_at, work_min, state) VALUES (?, ?, ?, ?, ?, ?, ?)
+                                  ON DUPLICATE KEY UPDATE work_date = VALUES(work_date), in_at = VALUES(in_at), out_at = VALUES(out_at), work_min = VALUES(work_min), state = VALUES(state)');
+            foreach ($rows as $r) {
+                $ins->execute($r);
+            }
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+        purgeOldAttendance();
+        json(200, ['ok' => true, 'count' => count($rows)]);
+    }
+    // 勤怠の実績を、すべて消す（スタッフのページに出さなくする）
+    if ($method === 'DELETE' && $path === '/api/v1/attendance') {
+        db()->prepare('DELETE a FROM attendance a JOIN staff s ON s.id = a.staff_id WHERE s.store_id = ?')->execute([$sid]);
+        json(200, ['ok' => true]);
+    }
+
     // お店の名前を変える（スタッフのページ・QRのページの表示が変わる）
     if ($method === 'PUT' && $path === '/api/v1/store') {
         $b = readJsonBody();

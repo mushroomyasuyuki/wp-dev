@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'app_state.dart';
+import 'attendance.dart';
 import 'holidays.dart';
 import 'models.dart';
 import 'scheduler.dart';
@@ -95,7 +96,10 @@ class ServerSync {
     final key = await ServerClient(base, '', allowHttp: allowHttpForTests).register(name);
     await ServerClient(base, key, allowHttp: allowHttpForTests).connect();
     await state.setServerKey(key);
-    await state.update((d) => d.serverUrl = base.toString());
+    await state.update((d) {
+      d.serverUrl = base.toString();
+      d.sendAttendance = true; // 同意の画面で、勤怠の実績を送ることを伝えている
+    });
     expired = false;
     await syncStaff();
   }
@@ -283,6 +287,7 @@ class ServerSync {
 
   // ---- 変更の自動送信 ----
 
+  final Map<String, String> _sentAtt = {}; // 年月 -> 最後にサーバーへ送った勤怠の実績の印
   final Map<String, String> _sent = {}; // 期間ID -> 最後にサーバーへ送った内容の印
   String? _sentStaff;
   Timer? _timer;
@@ -336,6 +341,7 @@ class ServerSync {
         }
         _sent[p.id] = sig;
       }
+      await _pushAttendance(c);
       _retries = 0;
     } on ServerException catch (e) {
       if (e.status == 401) return; // 接続が消えている（touch が、お知らせを出す）
@@ -343,6 +349,31 @@ class ServerSync {
     } catch (_) {
       _retry();
     }
+  }
+
+  /// 勤怠の実績を、今の月から12か月前まで、月ごとに送る（前回と同じ月は送らない）。
+  Future<void> _pushAttendance(ServerClient c) async {
+    if (!_d.sendAttendance) return;
+    final now = state.clock();
+    for (var i = 0; i <= 12; i++) {
+      final first = DateTime(now.year, now.month - i);
+      final key = '${first.year}-${first.month.toString().padLeft(2, '0')}';
+      final records = attendanceRecords(_d, first.year, first.month, now);
+      final sig = jsonEncode(records);
+      if (_sentAtt[key] == sig || (records.isEmpty && !_sentAtt.containsKey(key))) continue;
+      await c.putAttendance(key, records);
+      _sentAtt[key] = sig;
+    }
+  }
+
+  /// 勤怠の実績を送る／送らないを切り替える。送らなくするときは、サーバーの実績も消す。
+  Future<void> setSendAttendance(bool on) async {
+    if (!on) {
+      final c = client;
+      if (c != null) await c.clearAttendance();
+      _sentAtt.clear();
+    }
+    await state.update((d) => d.sendAttendance = on);
   }
 
   void _retry() {
@@ -395,6 +426,26 @@ class ServerSync {
             (day: a.day, staff: a.staffId, type: a.shiftTypeId),
       ],
     );
+  }
+
+  /// サーバーに送る、1か月分の勤怠の実績（スタッフごとの、出勤・退勤・実働時間。時給などは入れない）。
+  static List<Map<String, Object?>> attendanceRecords(AppData d, int year, int month, DateTime now) {
+    String ymdhm(DateTime t) => '${_ymd(t)} ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    final out = <Map<String, Object?>>[];
+    for (final a in monthAttendance(d, year, month, now)) {
+      if (a.staff == null) continue;
+      // 丸めた時刻（勤怠の画面と同じ）。丸めで月をまたぐときは、打刻のままの時刻にする。
+      final inT = a.roundedIn.month == a.date.month ? a.roundedIn : a.record.inAt;
+      out.add({
+        'id': a.record.id,
+        'staff': a.staff!.id,
+        'in': ymdhm(inT),
+        'out': a.forgotOut || a.stillWorking || a.roundedOut == null ? null : ymdhm(a.roundedOut!),
+        'workMin': a.forgotOut || a.stillWorking ? 0 : a.workMin.clamp(0, 1440),
+        'state': a.forgotOut ? 'forgot' : (a.stillWorking ? 'working' : 'ok'),
+      });
+    }
+    return out;
   }
 
   static String _ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';

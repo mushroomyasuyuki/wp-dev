@@ -175,6 +175,16 @@ class ServerClient {
     await _call('DELETE', '/api/v1/staff/$staffId');
   }
 
+  /// 勤怠の実績（1か月分）を、まとめて置き換える。スタッフが自分のページで見る。
+  Future<void> putAttendance(String month, List<Map<String, Object?>> records) async {
+    await _call('PUT', '/api/v1/attendance', {'month': month, 'records': records});
+  }
+
+  /// 勤怠の実績を、サーバーからすべて消す。
+  Future<void> clearAttendance() async {
+    await _call('DELETE', '/api/v1/attendance');
+  }
+
   /// お店の名前を変える（スタッフのページに出る名前）。
   Future<void> putStoreName(String name) async {
     await _call('PUT', '/api/v1/store', {'name': name});

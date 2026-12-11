@@ -12,7 +12,8 @@ Future<bool> connectWithConsent(BuildContext context) async {
     'サーバーに保存します。いいですか？',
     'スタッフにリンクを送るために、次の内容を、サーバー（開発元が管理）に保存します。\n\n'
         '・お店の名前\n・スタッフの表示名\n・シフトの希望\n・確定したシフト\n\n'
-        '時給、PIN、打刻の記録、連絡先は、送りません。\n'
+        '・勤怠の実績（日付・出勤・退勤・実働時間。直近1年分）。スタッフ本人が、自分のページで見るためです\n\n'
+        '時給、PIN、連絡先は、送りません。\n'
         'アプリを使わなくなった（最後の接続から$serverRetentionDays日つながらない）ときは、サーバーのデータは、自動で消えます。\n'
         '同意しないときは、何も送られません。アプリだけで、これまでどおり使えます。',
     ok: '同意して送る',
@@ -152,6 +153,22 @@ class _ServerCardState extends State<ServerCard> {
               value: state.data.allowStaffViewAll,
               onChanged: (v) => state.update((d) => d.allowStaffViewAll = v),
             ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('スタッフのページに勤怠の実績を出す', style: TextStyle(fontSize: 14)),
+              subtitle: const Text(
+                'オンにすると、日付・出勤・退勤・実働時間（直近1年分）を、サーバーに自動で送ります。スタッフは、自分の分だけ見られます。オフにすると、サーバーの実績は消えます（時給は送りません）',
+                style: TextStyle(fontSize: 12),
+              ),
+              value: state.data.sendAttendance,
+              onChanged: (v) async {
+                try {
+                  await state.sync.setSendAttendance(v);
+                } on ServerException catch (e) {
+                  if (context.mounted) toast(context, e.message);
+                }
+              },
+            ),
             Row(
               children: [
                 Expanded(
@@ -244,7 +261,7 @@ class _ServerCardState extends State<ServerCard> {
           ],
           const SizedBox(height: 10),
           const Text(
-            'サーバーに送るのは、スタッフの表示名、希望、確定シフトだけです。時給、PIN、打刻の記録、連絡先は送りません。通信は https だけです。',
+            'サーバーに送るのは、スタッフの表示名、希望、確定シフト、勤怠の実績（日付・出勤・退勤・実働時間）です。時給、PIN、連絡先は送りません。通信は https だけです。',
             style: TextStyle(fontSize: 11, color: C.muted, height: 1.6),
           ),
         ],

@@ -20,7 +20,7 @@ file_put_contents($tmp . '/app/config.php', '<?php return ' . var_export([
 
 $pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
-foreach (['punches', 'availability', 'submissions', 'periods', 'staff', 'stores', 'organizations', 'rate_limits'] as $t) {
+foreach (['attendance', 'punches', 'availability', 'submissions', 'periods', 'staff', 'stores', 'organizations', 'rate_limits'] as $t) {
     $pdo->exec("DROP TABLE IF EXISTS $t");
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
@@ -319,6 +319,36 @@ check('QRを作り直すと、古いQRは使えなくなる', $r2['status'] === 
 check('新しいQRは使える', $pun($tx['x1'], ['kind' => 'in', 'qr' => $r2['json']['token']])['status'] === 200);
 http('POST', '/api/v1/store/qr', ['enabled' => false], $auth($newA));
 check('QRをやめると、使えない', http('GET', '/q/' . $r2['json']['token'])['status'] === 404);
+
+echo "== 勤怠の実績（スタッフが自分のページで見る） ==\n";
+$mo = (new DateTimeImmutable("now", new DateTimeZone("Asia/Tokyo")))->format('Y-m');
+$mo1 = (new DateTimeImmutable("now", new DateTimeZone("Asia/Tokyo")))->modify('first day of this month')->modify('-1 month')->format('Y-m');
+check('実績を送る前は、ページに出ない', !str_contains(http('GET', '/s/' . $tx['x1'])['body'], 'id="attendance"'));
+$recs = [
+    ['id' => 'r1', 'staff' => 'x1', 'in' => "$mo-03 09:02", 'out' => "$mo-03 18:00", 'workMin' => 478, 'state' => 'ok'],
+    ['id' => 'r2', 'staff' => 'x1', 'in' => "$mo-04 09:00", 'out' => null, 'workMin' => 0, 'state' => 'forgot'],
+    ['id' => 'r3', 'staff' => 'ゆう', 'in' => "$mo-03 10:00", 'out' => "$mo-03 15:00", 'workMin' => 300, 'state' => 'ok'],
+];
+$r = http('PUT', '/api/v1/attendance', ['month' => $mo, 'records' => $recs], $auth($newA));
+check('勤怠の実績を送れる（サーバーにいないスタッフは飛ばす）', $r['status'] === 200 && ($r['json']['count'] ?? -1) === 2, $r['body']);
+$page = http('GET', '/s/' . $tx['x1'])['body'];
+check('ページに、勤怠の実績が出る（本人の分だけ）', str_contains($page, 'id="attendance"') && str_contains($page, '9:02') && str_contains($page, '18:00') && str_contains($page, '7:58'));
+check('退勤の打刻忘れの印が出る', str_contains($page, '退勤の打刻忘れ'));
+check('前の月へのリンクがある。次の月は、今の月にはない', str_contains($page, 'href="?m=' . $mo1 . '#attendance"') && !str_contains($page, '次の月'));
+$old = http('GET', '/s/' . $tx['x1'] . '?m=' . $mo1)['body'];
+check('前の月は、記録がなければ「ありません」。次の月へ戻れる', str_contains($old, 'この月の記録は、ありません') && str_contains($old, '次の月'));
+check('範囲外の月（でたらめ）は、今の月になる', str_contains(http('GET', '/s/' . $tx['x1'] . '?m=1999-01')['body'], '9:02') && str_contains(http('GET', '/s/' . $tx['x1'] . '?m=abc')['body'], '9:02'));
+$r = http('PUT', '/api/v1/attendance', ['month' => $mo, 'records' => [$recs[0]]], $auth($newA));
+check('同じ月を送り直すと、置き換わる', $r['status'] === 200 && !str_contains(http('GET', '/s/' . $tx['x1'])['body'], '退勤の打刻忘れ'));
+check('月の指定が不正だと 400', http('PUT', '/api/v1/attendance', ['month' => '2026-13', 'records' => []], $auth($newA))['status'] === 400);
+check('その月でない記録が混ざると 400', http('PUT', '/api/v1/attendance', ['month' => $mo, 'records' => [['id' => 'z', 'staff' => 'x1', 'in' => "$mo1-03 09:00", 'out' => null, 'workMin' => 0, 'state' => 'ok']]], $auth($newA))['status'] === 400);
+check('実働が不正だと 400', http('PUT', '/api/v1/attendance', ['month' => $mo, 'records' => [['id' => 'z', 'staff' => 'x1', 'in' => "$mo-03 09:00", 'out' => null, 'workMin' => 5000, 'state' => 'ok']]], $auth($newA))['status'] === 400);
+check('キーなしでは送れない', http('PUT', '/api/v1/attendance', ['month' => $mo, 'records' => []])['status'] === 401);
+$pdo->exec("UPDATE attendance SET work_date = DATE_SUB(CURDATE(), INTERVAL 400 DAY)");
+cli('cleanup');
+check('1年たった実績は、cleanup で消える', (int) $pdo->query('SELECT COUNT(*) FROM attendance')->fetchColumn() === 0);
+http('PUT', '/api/v1/attendance', ['month' => $mo, 'records' => [$recs[0]]], $auth($newA));
+check('実績をすべて消せる', http('DELETE', '/api/v1/attendance', null, $auth($newA))['status'] === 200 && (int) $pdo->query('SELECT COUNT(*) FROM attendance')->fetchColumn() === 0);
 
 echo "== お店の名前の変更 ==\n";
 $r = http('PUT', '/api/v1/store', ['name' => '名前を変えた店'], $auth($newA));

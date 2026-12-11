@@ -473,6 +473,7 @@ class AppData {
     this.qrToken,
     Map<String, String>? staffTokens,
     this.allowStaffViewAll = true,
+    this.sendAttendance = false,
   })  : staffTokens = staffTokens ?? {},
         records = records ?? [],
         editLog = editLog ?? [],
@@ -505,6 +506,7 @@ class AppData {
   String? qrToken; // お店に貼るQRコードの秘密の文字列（null=QRでの打刻は、使わない）
   String? serverUrl; // つなぐサーバーのURL（接続キーは、ここではなく安全な保管場所に入れる）
   Map<String, String> staffTokens; // スタッフID → 専用リンクのトークン（サーバーが作ったもの）
+  bool sendAttendance; // 勤怠の実績（日付・出勤・退勤・実働時間）を、スタッフ本人が見られるように、サーバーに送る
   bool allowStaffViewAll; // スタッフが、全員の確定シフトを見られる
 
   bool get hasManagerPin => mgrPinHash != null && mgrPinSalt != null;
@@ -566,6 +568,7 @@ class AppData {
         'qrToken': qrToken,
         'staffTokens': staffTokens,
         'allowStaffViewAll': allowStaffViewAll,
+        'sendAttendance': sendAttendance,
       };
 
   factory AppData.fromJson(Map<String, dynamic> j) {
@@ -607,6 +610,7 @@ class AppData {
       qrToken: j['qrToken'] as String?,
       staffTokens: ((j['staffTokens'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, '$v')),
       allowStaffViewAll: (j['allowStaffViewAll'] as bool?) ?? true,
+      sendAttendance: (j['sendAttendance'] as bool?) ?? false,
     );
   }
 }

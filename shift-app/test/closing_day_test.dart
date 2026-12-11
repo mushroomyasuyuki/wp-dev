@@ -285,7 +285,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('サーバーに保存します。いいですか？'), findsOneWidget);
     expect(find.textContaining('90日'), findsOneWidget);
-    expect(find.textContaining('時給、PIN、打刻の記録、連絡先は、送りません'), findsOneWidget);
+    expect(find.textContaining('時給、PIN、連絡先は、送りません'), findsOneWidget);
     await tester.tap(find.text('やめる'));
     await tester.pumpAndSettle();
     expect(st.sync.connected, isFalse);

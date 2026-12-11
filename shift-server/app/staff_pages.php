@@ -336,6 +336,7 @@ function handleStaffPage(string $token): never
         $body .= renderSchedule($staff, $p);
         $any = true;
     }
+    $body .= renderAttendance($staff);
     foreach ($coll->fetchAll() as $p) {
         $body .= renderAvailability($staff, $p);
         $any = true;
@@ -457,6 +458,63 @@ function renderPunchCard(array $staff): string
     $html .= '<button type="button" class="btn primary" data-action="punch">' . ($working ? '退勤する' : '出勤する') . '</button>';
     $html .= '<p class="muted small">お店の近くで押してください。位置情報の許可を聞かれたら「許可」を選んでください（位置は保存しません。お店の近くかを調べるだけです）。</p>';
     $html .= '<p id="punch-msg" class="msg" role="status" aria-live="polite"></p></section>';
+    return $html;
+}
+
+/** 勤怠の実績（本人の分だけ）。月を前後に動かせる（今の月から、12か月前まで）。お店のアプリが送っていなければ、出さない。 */
+function renderAttendance(array $staff): string
+{
+    $any = db()->prepare('SELECT 1 FROM attendance a JOIN staff s ON s.id = a.staff_id WHERE s.store_id = ? LIMIT 1');
+    $any->execute([(int) $staff['store_id']]);
+    if (!$any->fetchColumn()) {
+        return '';
+    }
+    $cur = now()->format('Y-m');
+    $min = now()->modify('first day of this month')->modify('-12 months')->format('Y-m');
+    $m = (string) ($_GET['m'] ?? $cur);
+    if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $m) || $m > $cur || $m < $min) {
+        $m = $cur;
+    }
+    $first = $m . '-01';
+    $q = db()->prepare('SELECT work_date, in_at, out_at, work_min, state FROM attendance WHERE staff_id = ? AND work_date >= ? AND work_date <= LAST_DAY(?) ORDER BY in_at');
+    $q->execute([(int) $staff['id'], $first, $first]);
+    $rows = $q->fetchAll();
+    $prev = (new \DateTimeImmutable($first))->modify('-1 month')->format('Y-m');
+    $next = (new \DateTimeImmutable($first))->modify('+1 month')->format('Y-m');
+    $label = (int) substr($m, 0, 4) . '年' . (int) substr($m, 5, 2) . '月';
+    $hm = static fn(int $min): string => intdiv($min, 60) . ':' . str_pad((string) ($min % 60), 2, '0', STR_PAD_LEFT);
+    $total = 0;
+    foreach ($rows as $r) {
+        $total += (int) $r['work_min'];
+    }
+    $html = '<section class="card" id="attendance"><h2>勤怠の実績</h2><div class="att-nav">';
+    $html .= $m > $min ? '<a class="btn" href="?m=' . h($prev) . '#attendance" aria-label="前の月">◀ 前の月</a>' : '<span></span>';
+    $html .= '<strong>' . h($label) . '</strong>';
+    $html .= $m < $cur ? '<a class="btn" href="?m=' . h($next) . '#attendance" aria-label="次の月">次の月 ▶</a>' : '<span></span>';
+    $html .= '</div>';
+    if (!$rows) {
+        $html .= '<p class="muted">この月の記録は、ありません。</p></section>';
+        return $html;
+    }
+    $html .= '<p class="muted">' . count($rows) . '日　実働 ' . h($hm($total)) . '</p><ul class="att-list">';
+    foreach ($rows as $r) {
+        $d = new \DateTimeImmutable((string) $r['work_date']);
+        $in = substr((string) $r['in_at'], 11, 5);
+        $out = $r['out_at'] === null ? '' : substr((string) $r['out_at'], 11, 5);
+        $day = (int) $d->format('n') . '/' . (int) $d->format('j') . '（' . WEEK_LABELS[(int) $d->format('w')] . '）';
+        if ($r['state'] === 'forgot') {
+            $mid = h($in) . '〜 <span class="att-warn">退勤の打刻忘れ</span>';
+            $work = '－';
+        } elseif ($r['state'] === 'working') {
+            $mid = h($in) . '〜 <span class="muted">出勤中</span>';
+            $work = '－';
+        } else {
+            $mid = h($in) . '〜' . h($out);
+            $work = h($hm((int) $r['work_min']));
+        }
+        $html .= '<li class="att-row"><span class="att-day">' . h($day) . '</span><span class="att-mid">' . $mid . '</span><strong class="att-work">' . $work . '</strong></li>';
+    }
+    $html .= '</ul><p class="muted small">時間は、店長が確認・修正したあとの記録です。休憩は引いてあります。まちがいは、店長に伝えてください。</p></section>';
     return $html;
 }
 

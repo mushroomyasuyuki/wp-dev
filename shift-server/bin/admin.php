@@ -215,7 +215,8 @@ switch ($cmd) {
     case 'cleanup':
         $n = ShiftServer\purgeInactiveStores();
         $m = ShiftServer\purgePulledPunches();
-        echo "つながっていないお店を $n 件、取り込み済みの打刻を $m 件、消しました。\n";
+        $a = ShiftServer\purgeOldAttendance();
+        echo "つながっていないお店を $n 件、取り込み済みの打刻を $m 件、1年たった勤怠の実績を $a 件、消しました。\n";
         break;
 
     case 'store:delete':

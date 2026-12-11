@@ -273,6 +273,15 @@ function distanceMeters(float $lat1, float $lng1, float $lat2, float $lng2): flo
     return 2 * $r * asin(min(1.0, sqrt($a)));
 }
 
+/** 勤怠の実績は、1年（366日）たったら消す（cleanup と、アプリからの送信のときに呼ぶ）。 */
+function purgeOldAttendance(?\DateTimeImmutable $at = null): int
+{
+    $at ??= now();
+    $st = db()->prepare('DELETE FROM attendance WHERE work_date < ?');
+    $st->execute([$at->modify('-366 days')->format('Y-m-d')]);
+    return $st->rowCount();
+}
+
 /** 取り込み済みの打刻を、数日たったら消す（cleanup から呼ぶ）。 */
 function purgePulledPunches(?\DateTimeImmutable $at = null): int
 {

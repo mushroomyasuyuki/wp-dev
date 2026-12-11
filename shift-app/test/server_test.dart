@@ -348,6 +348,57 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
       expect(await server.getPage(tok), contains('新しい名前の店'));
     });
 
+    test('勤怠の実績：自動で送られ、スタッフは自分の分だけ、月を動かして見られる。オフにすると消える', () async {
+      final st = await newApp();
+      final today = DateTime.now();
+      st.clock = () => today; // サーバーの「今の月」と合わせる
+      final sync = syncOf(st);
+      await sync.connect(server.baseUrl, key);
+      await sync.syncStaff();
+      final yasu = st.data.staff[0];
+      final yuki = st.data.staff[1];
+      final tY = st.data.staffTokens[yasu.id]!;
+      final tU = st.data.staffTokens[yuki.id]!;
+      final m1 = DateTime(today.year, today.month - 1); // 先月
+      final m2 = DateTime(today.year, today.month - 2); // 先々月
+      String ym(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}';
+      st.data.records.addAll([
+        TimeRecord(id: 'ra', staffId: yasu.id, inAt: DateTime(m1.year, m1.month, 3, 9, 2), outAt: DateTime(m1.year, m1.month, 3, 18, 0)),
+        TimeRecord(id: 'rb', staffId: yasu.id, inAt: DateTime(m2.year, m2.month, 20, 10, 0), outAt: DateTime(m2.year, m2.month, 20, 15, 30)),
+        TimeRecord(id: 'rc', staffId: yuki.id, inAt: DateTime(m1.year, m1.month, 3, 13, 41), outAt: DateTime(m1.year, m1.month, 3, 17, 17)),
+        TimeRecord(id: 'rd', staffId: yasu.id, inAt: DateTime(m1.year, m1.month, 4, 8, 0)), // 退勤の打刻忘れ
+      ]);
+      // 送るのは、オンのときだけ（手でつないだときは、オフ）
+      await sync.autoPush();
+      expect(await server.getPage(tY), isNot(contains('id="attendance"')));
+      await sync.setSendAttendance(true);
+      await sync.autoPush();
+      final page = await server.getPage(tY);
+      expect(page, contains('勤怠の実績'));
+      expect(page, contains('この月の記録は、ありません'), reason: '今の月は、まだ記録がない');
+      final p1 = await server.getPage(tY, query: '?m=${ym(m1)}');
+      expect(p1, contains('${m1.year}年${m1.month}月'));
+      expect(p1, contains('9:02'));
+      expect(p1, contains('18:00'));
+      expect(p1, contains('退勤の打刻忘れ'));
+      expect(p1, isNot(contains('13:41')), reason: '他のスタッフの分は、出ない');
+      expect(await server.getPage(tU, query: '?m=${ym(m1)}'), contains('13:41'));
+      expect(await server.getPage(tU, query: '?m=${ym(m1)}'), isNot(contains('9:02')));
+      // 前の月
+      final p2 = await server.getPage(tY, query: '?m=${ym(m2)}');
+      expect(p2, contains('10:00'));
+      expect(p2, contains('15:30'));
+      // 店長が直したら、そのまま反映される
+      st.data.records.firstWhere((r) => r.id == 'rd').outAt = DateTime(m1.year, m1.month, 4, 17, 0);
+      await sync.autoPush();
+      expect(await server.getPage(tY, query: '?m=${ym(m1)}'), isNot(contains('退勤の打刻忘れ')));
+      // 送る内容は、日付・出勤・退勤・実働時間だけ
+      expect(ServerSync.attendanceRecords(st.data, m1.year, m1.month, today).first.keys.toSet(), {'id', 'staff', 'in', 'out', 'workMin', 'state'});
+      // オフにすると、サーバーの実績が消える
+      await sync.setSendAttendance(false);
+      expect(await server.getPage(tY), isNot(contains('id="attendance"')));
+    });
+
     test('通信できないとき（サーバーが止まっている）は、日本語の説明で失敗する', () async {
       final c = ServerClient(Uri.parse('http://127.0.0.1:9'), 'a' * 43, allowHttp: true, timeout: const Duration(seconds: 3));
       await expectLater(c.connect(), throwsA(predicate<ServerException>((e) => e.message.contains('つながりません'))));
