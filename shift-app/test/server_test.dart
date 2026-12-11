@@ -234,6 +234,14 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
       final r = await server.submitAsStaff(st.data.staffTokens[yasu.id]!, p.id, {'1': 1, '11': 2, '30': 3, '31': 1}); // 31日目は水曜（定休日）なので、保存されない
       expect(r['ok'], isTrue, reason: '$r');
       expect(await sync.pullAvailability(p), 1);
+      // 出られる時間も、取り込める
+      await server.submitAsStaff(st.data.staffTokens[yasu.id]!, p.id, {'1': 1, '11': 2, '30': 3}, times: {'1': [600, 900], '11': [720, 1500]});
+      await sync.pullAvailability(p);
+      expect(p.availTimes[yasu.id], {1: (600, 900), 11: (720, 1500)});
+      expect(await server.getPage(st.data.staffTokens[yasu.id]!), contains('data-from="600" data-to="900"'));
+      await server.submitAsStaff(st.data.staffTokens[yasu.id]!, p.id, {'1': 1, '11': 2, '30': 3, '31': 1}); // 元に戻す
+      await sync.pullAvailability(p);
+      expect(p.availTimes[yasu.id], isEmpty);
       expect(p.availability[yasu.id]!.length, 3);
     });
 

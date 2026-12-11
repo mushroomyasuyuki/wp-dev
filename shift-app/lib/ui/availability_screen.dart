@@ -83,7 +83,8 @@ class AvailabilityScreen extends StatelessWidget {
     final maybe = m.values.where((v) => v == Avail.maybe).length;
     final ng = m.values.where((v) => v == Avail.ng).length;
     if (m.isEmpty) return 'まだ入力がありません';
-    return '○$ok日・△$maybe日・×$ng日';
+    final t = p.availTimes[staffId]?.length ?? 0;
+    return '○$ok日・△$maybe日・×$ng日${t > 0 ? '・時間指定$t日' : ''}';
   }
 }
 
@@ -339,6 +340,8 @@ class _AvailabilityEditScreenState extends State<AvailabilityEditScreen> {
     final state = AppScope.of(context);
     await state.update((_) {
       period.availability[widget.staff.id] = {...values};
+      // 出られない日・未入力の日の時間帯は、消す
+      period.availTimes[widget.staff.id]?.removeWhere((day, _) => values[day] == null || values[day] == Avail.ng);
       period.submitted.add(widget.staff.id);
     });
     if (mounted) Navigator.pop(context);
@@ -452,6 +455,7 @@ class _AvailabilityEditScreenState extends State<AvailabilityEditScreen> {
             children: [
               FittedBox(fit: BoxFit.scaleDown, child: Text(period.dayText(day), style: TextStyle(fontSize: 11, color: dateTextColor(period.date(day))))),
               Text(v?.mark ?? '–', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: fg)),
+              if (v != Avail.ng && period.availTimes[widget.staff.id]?[day] != null) Icon(Icons.schedule, size: 10, color: fg),
             ],
           ),
         ),

@@ -243,6 +243,8 @@ class ServerClient {
     required List<({int day, bool closed, String? holiday})> days,
     String? startDate, // 月をまたぐ期間（締め日が末日でないお店）の、最初の日と最後の日
     String? endDate,
+    int? openMin, // お店の営業時間（スタッフが、出られる時間を選ぶ範囲）
+    int? closeMin,
   }) async {
     await _call('PUT', '/api/v1/periods/$periodId', {
       'year': year,
@@ -252,6 +254,8 @@ class ServerClient {
       'status': status,
       'deadline': deadline,
       'allowViewAll': allowViewAll,
+      'openMin': ?openMin,
+      'closeMin': ?closeMin,
       'days': [for (final d in days) {'d': d.day, 'closed': d.closed, 'holiday': d.holiday}],
     });
   }
@@ -269,7 +273,15 @@ class ServerClient {
         final v = d.value;
         if (day != null && day >= 1 && day <= 31 && v is int && v >= 1 && v <= 3) days[day] = v;
       }
-      out.add(SubmittedAvailability(staffId: '${e['staff']}', days: days, note: '${e['note'] ?? ''}'));
+      final times = <int, (int, int)>{};
+      for (final d in ((e['times'] as Map?) ?? const {}).entries) {
+        final day = int.tryParse('${d.key}');
+        final v = d.value;
+        if (day != null && days.containsKey(day) && days[day] != 3 && v is List && v.length == 2 && v[0] is int && v[1] is int && v[0] >= 0 && v[0] < 1440 && v[1] > v[0] && v[1] <= 2880) {
+          times[day] = (v[0] as int, v[1] as int);
+        }
+      }
+      out.add(SubmittedAvailability(staffId: '${e['staff']}', days: days, times: times, note: '${e['note'] ?? ''}'));
     }
     return out;
   }
@@ -287,9 +299,10 @@ class ServerClient {
 }
 
 class SubmittedAvailability {
-  SubmittedAvailability({required this.staffId, required this.days, required this.note});
+  SubmittedAvailability({required this.staffId, required this.days, this.times = const {}, required this.note});
   final String staffId;
   final Map<int, int> days; // 日 → 1=○ 2=△ 3=×
+  final Map<int, (int, int)> times; // 日 → 出られる時間帯（0時からの分）。なければ終日
   final String note;
 }
 

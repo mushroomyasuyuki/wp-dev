@@ -123,12 +123,12 @@ class PhpServer {
   }
 
   /// スタッフとして、専用リンクに希望を出す（ブラウザの代わり）。
-  Future<Map<String, dynamic>> submitAsStaff(String token, String period, Map<String, int> days, {String note = ''}) async {
+  Future<Map<String, dynamic>> submitAsStaff(String token, String period, Map<String, int> days, {String note = '', Map<String, List<int>>? times}) async {
     final c = HttpClient();
     try {
       final req = await c.postUrl(Uri.parse('$baseUrl/s/$token/availability'));
       req.headers.contentType = ContentType('application', 'json', charset: 'utf-8');
-      req.add(utf8.encode(jsonEncode({'period': period, 'days': days, 'note': note})));
+      req.add(utf8.encode(jsonEncode({'period': period, 'days': days, 'note': note, 'times': ?times})));
       final res = await req.close();
       return jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
     } finally {

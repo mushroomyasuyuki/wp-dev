@@ -137,6 +137,18 @@ $r = http('GET', '/api/v1/periods/p1/availability', null, $auth($keyB));
 check('Bが取り込んでも、Aの希望は入っていない', $r['status'] === 200 && count($r['json']['submissions'] ?? []) === 0 && !str_contains($r['body'], 'Aのメモ'), $r['body']);
 $r = http('GET', '/api/v1/periods/p1/availability', null, $auth($keyA));
 check('Aが取り込むと、Aの希望が入っている', count($r['json']['submissions'] ?? []) === 1 && str_contains($r['body'], 'Aのメモ'));
+$tp = fn (array $times) => http('POST', '/s/' . $tok['A']['s1'] . '/availability', ['period' => 'p1', 'days' => ['1' => 1, '3' => 2, '4' => 3], 'times' => $times, 'note' => '']);
+check('出られる時間を付けて提出できる', ($r = $tp(['1' => [600, 900], '3' => [720, 1500]]))['status'] === 200, $r['body']);
+$r = http('GET', '/api/v1/periods/p1/availability', null, $auth($keyA));
+check('取り込むと、日ごとの時間帯が付いている（10:00〜15:00、翌1:00まで）', ($r['json']['submissions'][0]['times']['1'] ?? null) === [600, 900] && ($r['json']['submissions'][0]['times']['3'] ?? null) === [720, 1500], $r['body']);
+check('×の日の時間帯は、保存されない', !isset($r['json']['submissions'][0]['times']['4']) || $tp(['4' => [600, 900]])['status'] === 200);
+check('終わりが始まりより前は 400', $tp(['1' => [900, 600]])['status'] === 400);
+check('範囲外（24時から）は 400', $tp(['1' => [1440, 1500]])['status'] === 400);
+check('数字でない時間は 400', $tp(['1' => ['a', 'b']])['status'] === 400);
+check('時間帯は2つの数字だけ', $tp(['1' => [600]])['status'] === 400);
+check('時間帯がなければ、終日（これまでどおり）', $tp([])['status'] === 200 && count(http('GET', '/api/v1/periods/p1/availability', null, $auth($keyA))['json']['submissions'][0]['times'] ?? [1]) === 0);
+$tp(['1' => [600, 900]]);
+check('ページに、保存した時間帯が入る', str_contains(http('GET', '/s/' . $tok['A']['s1'])['body'], 'data-from="600" data-to="900"'));
 $types = [['id' => 't1', 'name' => '早番', 'start' => 540, 'end' => 900, 'color' => 0]];
 check('Aが確定シフトを公開できる', http('PUT', '/api/v1/periods/p1/schedule', ['types' => $types, 'assignments' => [['day' => 4, 'staff' => 's1', 'type' => 't1']]], $auth($keyA))['status'] === 200);
 check('Bのスタッフページに、Aのシフトは出ない', !str_contains(http('GET', '/s/' . $tok['B']['s1'])['body'], '早番'));
@@ -269,7 +281,7 @@ check('つながるたびに、最終接続日が新しくなる', strtotime((st
 
 echo "== 打刻の即時反映 ==\n";
 $pg = http('GET', '/s/' . $tx['x1'])['body'];
-check('CSS の URL にバージョンが付く', str_contains($pg, '/style.css?v=0.5.3'));
+check('CSS の URL にバージョンが付く', str_contains($pg, '/style.css?v=0.6.0'));
 echo "== 確定シフトを上に・タイムカード（GPS・QRコード） ==\n";
 $page = http('GET', '/s/' . $tx['x1'])['body'];
 check('確定したシフトが、希望の入力より上に出る', ($a = strpos($page, '月のシフト（確定）')) !== false && ($b = strpos($page, '月分の希望を入力')) !== false && $a < $b);

@@ -100,7 +100,11 @@ switch ($cmd) {
                   ['stores', 'punch_radius', 'ALTER TABLE stores ADD COLUMN punch_radius SMALLINT UNSIGNED NULL'],
                   ['stores', 'qr_hash', 'ALTER TABLE stores ADD COLUMN qr_hash CHAR(64) NULL'],
                   ['periods', 'start_date', 'ALTER TABLE periods ADD COLUMN start_date DATE NULL AFTER month'],
-                  ['periods', 'end_date', 'ALTER TABLE periods ADD COLUMN end_date DATE NULL AFTER start_date']] as [$tbl, $col, $ddl]) {
+                  ['periods', 'end_date', 'ALTER TABLE periods ADD COLUMN end_date DATE NULL AFTER start_date'],
+                  ['periods', 'open_min', 'ALTER TABLE periods ADD COLUMN open_min SMALLINT UNSIGNED NULL'],
+                  ['periods', 'close_min', 'ALTER TABLE periods ADD COLUMN close_min SMALLINT UNSIGNED NULL'],
+                  ['availability', 'from_min', 'ALTER TABLE availability ADD COLUMN from_min SMALLINT UNSIGNED NULL'],
+                  ['availability', 'to_min', 'ALTER TABLE availability ADD COLUMN to_min SMALLINT UNSIGNED NULL']] as [$tbl, $col, $ddl]) {
             $c = $pdo->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
             $c->execute([$tbl, $col]);
             if ((int) $c->fetchColumn() === 0) {

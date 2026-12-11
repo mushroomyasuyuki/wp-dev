@@ -32,20 +32,104 @@
       msg.className = 'msg' + (kind ? ' ' + kind : '');
     };
 
+    // ---- 出られる時間（○・△の日だけ）
+    const OPEN = section.dataset.open ? Number(section.dataset.open) : 480;
+    const CLOSE = section.dataset.close ? Number(section.dataset.close) : 1320;
+    const timesBox = section.querySelector('#times');
+    const timeRows = section.querySelector('#time-rows');
+    const hhmm = (m) => String(Math.floor((m % 1440) / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    const toMin = (t) => { const [h, mm] = t.split(':').map(Number); return h * 60 + mm; };
+    const modeOf = (b) => {
+      if (b.dataset.from === undefined || b.dataset.to === undefined) return 'all';
+      const f = Number(b.dataset.from), t = Number(b.dataset.to);
+      if (f === OPEN && t === 720 && OPEN < 720) return 'am';
+      if (f === 720 && t === CLOSE && CLOSE > 720) return 'pm';
+      return 'custom';
+    };
+    function renderTimes() {
+      if (!timesBox || !timeRows) return;
+      timeRows.textContent = '';
+      let n = 0;
+      days.forEach((b) => {
+        const v = Number(b.dataset.v);
+        if (v !== 1 && v !== 2) return;
+        n++;
+        const row = document.createElement('div');
+        row.className = 'time-row';
+        const name = document.createElement('span');
+        name.className = 'time-day';
+        name.textContent = (b.dataset.label || b.dataset.day + '日') + ' ' + MARKS[v];
+        const sel = document.createElement('select');
+        sel.setAttribute('aria-label', name.textContent + ' 出られる時間');
+        const opts = [['all', '終日']];
+        if (OPEN < 720) opts.push(['am', '午前だけ']);
+        if (CLOSE > 720) opts.push(['pm', '午後だけ']);
+        opts.push(['custom', '時間を指定']);
+        opts.forEach(([val, text]) => { const o = document.createElement('option'); o.value = val; o.textContent = text; sel.appendChild(o); });
+        sel.value = modeOf(b);
+        const range = document.createElement('span');
+        range.className = 'time-range';
+        const f = document.createElement('input');
+        f.type = 'time'; f.step = '900';
+        const t = document.createElement('input');
+        t.type = 'time'; t.step = '900';
+        const fill = () => {
+          f.value = hhmm(b.dataset.from !== undefined ? Number(b.dataset.from) : OPEN);
+          t.value = hhmm(b.dataset.to !== undefined ? Number(b.dataset.to) : CLOSE);
+        };
+        const apply = () => {
+          const mode = sel.value;
+          range.hidden = mode !== 'custom';
+          if (mode === 'all') { delete b.dataset.from; delete b.dataset.to; }
+          else if (mode === 'am') { b.dataset.from = String(OPEN); b.dataset.to = '720'; }
+          else if (mode === 'pm') { b.dataset.from = '720'; b.dataset.to = String(CLOSE); }
+          else {
+            if (b.dataset.from === undefined) { b.dataset.from = String(OPEN); b.dataset.to = String(CLOSE); }
+            fill();
+          }
+          markDone(false);
+        };
+        sel.addEventListener('change', apply);
+        const edit = () => {
+          if (!f.value || !t.value) return;
+          const a = toMin(f.value);
+          let z = toMin(t.value);
+          if (z <= a) z += 1440; // 終わりが始まりより前なら、翌日の時刻
+          b.dataset.from = String(a);
+          b.dataset.to = String(z);
+          markDone(false);
+        };
+        f.addEventListener('change', edit);
+        t.addEventListener('change', edit);
+        fill();
+        range.hidden = sel.value !== 'custom';
+        range.append(f, document.createTextNode(' 〜 '), t);
+        row.append(name, sel, range);
+        timeRows.appendChild(row);
+      });
+      timesBox.hidden = n === 0;
+    }
+
     days.forEach((b) => b.addEventListener('click', () => {
       setValue(b, (Number(b.dataset.v) + 1) % 4);
+      if (Number(b.dataset.v) === 3 || Number(b.dataset.v) === 0) { delete b.dataset.from; delete b.dataset.to; }
+      renderTimes();
       say('', '');
     }));
 
     const allOk = section.querySelector('[data-action="all-ok"]');
-    if (allOk) allOk.addEventListener('click', () => days.forEach((b) => setValue(b, 1)));
+    if (allOk) allOk.addEventListener('click', () => { days.forEach((b) => setValue(b, 1)); renderTimes(); });
 
     const weekendNg = section.querySelector('[data-action="weekend-ng"]');
     if (weekendNg) weekendNg.addEventListener('click', () => days.forEach((b) => {
       const wd = Number(b.dataset.wd);
       if (wd === 0 || wd === 6) setValue(b, 3);
       else if (Number(b.dataset.v) === 0) setValue(b, 1);
+      if (Number(b.dataset.v) === 3) { delete b.dataset.from; delete b.dataset.to; }
     }));
+    if (weekendNg) weekendNg.addEventListener('click', renderTimes);
+
+    renderTimes();
 
     const submit = section.querySelector('[data-action="submit"]');
     submitBtn = submit;
@@ -53,9 +137,11 @@
     if (noteEl) noteEl.addEventListener('input', () => markDone(false));
     if (submit) submit.addEventListener('click', async () => {
       const payload = {};
+      const times = {};
       days.forEach((b) => {
         const v = Number(b.dataset.v);
         if (v > 0) payload[b.dataset.day] = v;
+        if ((v === 1 || v === 2) && b.dataset.from !== undefined && b.dataset.to !== undefined) times[b.dataset.day] = [Number(b.dataset.from), Number(b.dataset.to)];
       });
       const note = section.querySelector('#note');
       submit.disabled = true;
@@ -66,7 +152,7 @@
           headers: { 'Content-Type': 'application/json' },
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
-          body: JSON.stringify({ period: section.dataset.period, days: payload, note: note ? note.value : '' }),
+          body: JSON.stringify({ period: section.dataset.period, days: payload, times, note: note ? note.value : '' }),
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.ok) {

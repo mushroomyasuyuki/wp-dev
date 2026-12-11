@@ -133,11 +133,15 @@ function renderAvailability(array $staff, array $p): string
     $month = (int) $p['month'];
     $days = decodeDays((string) $p['days_json']);
     $pdo = db();
-    $av = $pdo->prepare('SELECT day, value FROM availability WHERE period_id = ? AND staff_id = ?');
+    $av = $pdo->prepare('SELECT day, value, from_min, to_min FROM availability WHERE period_id = ? AND staff_id = ?');
     $av->execute([$p['id'], $staff['id']]);
     $cur = [];
+    $curT = [];
     foreach ($av->fetchAll() as $r) {
         $cur[(int) $r['day']] = (int) $r['value'];
+        if ($r['from_min'] !== null && $r['to_min'] !== null) {
+            $curT[(int) $r['day']] = [(int) $r['from_min'], (int) $r['to_min']];
+        }
     }
     $sub = $pdo->prepare('SELECT note, submitted_at FROM submissions WHERE period_id = ? AND staff_id = ?');
     $sub->execute([$p['id'], $staff['id']]);
@@ -148,7 +152,8 @@ function renderAvailability(array $staff, array $p): string
     $marks = [0 => '–', 1 => '○', 2 => '△', 3 => '×'];
     $labels = [0 => '未入力', 1 => '出られる', 2 => '迷う', 3 => '出られない'];
 
-    $html = '<section class="card" data-period="' . h((string) $p['ext_id']) . '" data-year="' . $year . '" data-month="' . $month . '">';
+    $html = '<section class="card" data-period="' . h((string) $p['ext_id']) . '" data-year="' . $year . '" data-month="' . $month . '"'
+        . ($p['open_min'] !== null && $p['close_min'] !== null ? ' data-open="' . (int) $p['open_min'] . '" data-close="' . (int) $p['close_min'] . '"' : '') . '>';
     $html .= '<h2>' . $month . '月分の希望を入力</h2>';
     if ($deadline !== null) {
         $html .= '<p class="muted">締切：' . (int) substr($deadline, 5, 2) . '/' . (int) substr($deadline, 8, 2) . ' の終わりまで' . ($over ? '（締切を過ぎました）' : '') . '</p>';
@@ -178,6 +183,8 @@ function renderAvailability(array $staff, array $p): string
         }
         $v = $cur[$d] ?? 0;
         $html .= '<button type="button" class="cell day v' . $v . '" data-day="' . $d . '" data-wd="' . $wd . '" data-v="' . $v . '"'
+            . (isset($curT[$d]) ? ' data-from="' . $curT[$d][0] . '" data-to="' . $curT[$d][1] . '"' : '')
+            . ' data-label="' . h(dateText($p, $d)) . '"'
             . ($over ? ' disabled' : '') . ' aria-label="' . h(dateText($p, $d)) . ' ' . $labels[$v] . '">'
             . '<span class="n ' . $cls . '">' . h(dayLabel($p, $d)) . '</span><span class="mk">' . $marks[$v] . '</span>'
             . (($info['holiday'] ?? null) ? '<span class="hol">' . h((string) $info['holiday']) . '</span>' : '')
@@ -186,6 +193,8 @@ function renderAvailability(array $staff, array $p): string
     $html .= '</div></div>';
     $html .= '<p class="legend"><b>○</b> 出られる　<b>△</b> 迷う・条件つき　<b>×</b> 出られない</p>';
     $html .= '<p class="muted small">日付をタップするたびに ○ → △ → × → 未入力 と切り替わります。未入力の日は「△」として扱われます。</p>';
+    $html .= '<div id="times" class="times" hidden><h3>出られる時間（任意）</h3>'
+        . '<p class="muted small">○・△の日は、出られる時間を選べます。選ばなければ「終日」です。</p><div id="time-rows"></div></div>';
     $html .= '<label class="field">ひとこと（任意）<textarea id="note" rows="2" maxlength="200" placeholder="例：1/15は18時まで"' . ($over ? ' disabled' : '') . '>'
         . h((string) ($submitted['note'] ?? '')) . '</textarea></label>';
     $html .= '<button type="button" class="btn primary' . ($submitted ? ' done' : '') . '" data-action="submit"' . ($over ? ' disabled' : '') . '>'
@@ -426,14 +435,30 @@ function handleStaffSubmit(string $token): never
         }
         $rows[$d] = $v;
     }
+    // 出られる時間帯（○・△の日だけ。0時からの分。終了は、翌日にまたがるときだけ 1440 を超える）
+    $times = [];
+    $tin = $b['times'] ?? [];
+    if (!is_array($tin) || count($tin) > 31) {
+        throw new HttpError(400, '時間帯が正しくありません。', 'bad_request');
+    }
+    foreach ($tin as $k => $t) {
+        $d = (int) $k;
+        if ((string) $d !== (string) $k || !is_array($t) || count($t) !== 2 || !is_int($t[0] ?? null) || !is_int($t[1] ?? null)
+            || $t[0] < 0 || $t[0] >= 1440 || $t[1] <= $t[0] || $t[1] > 2880) {
+            throw new HttpError(400, '時間帯が正しくありません。', 'bad_request');
+        }
+        if (isset($rows[$d]) && $rows[$d] !== 3) {
+            $times[$d] = [$t[0], $t[1]];
+        }
+    }
     $note = cleanString($b['note'] ?? '', 200);
     $pdo = db();
     $pdo->beginTransaction();
     try {
         $pdo->prepare('DELETE FROM availability WHERE period_id = ? AND staff_id = ?')->execute([$p['id'], $staff['id']]);
-        $ins = $pdo->prepare('INSERT INTO availability (period_id, staff_id, day, value) VALUES (?, ?, ?, ?)');
+        $ins = $pdo->prepare('INSERT INTO availability (period_id, staff_id, day, value, from_min, to_min) VALUES (?, ?, ?, ?, ?, ?)');
         foreach ($rows as $d => $v) {
-            $ins->execute([$p['id'], $staff['id'], $d, $v]);
+            $ins->execute([$p['id'], $staff['id'], $d, $v, $times[$d][0] ?? null, $times[$d][1] ?? null]);
         }
         $pdo->prepare('INSERT INTO submissions (period_id, staff_id, note, submitted_at) VALUES (?, ?, ?, ?)
                        ON DUPLICATE KEY UPDATE note = VALUES(note), submitted_at = VALUES(submitted_at)')

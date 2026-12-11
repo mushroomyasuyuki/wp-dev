@@ -346,6 +346,7 @@ class Period {
     this.status = PeriodStatus.collecting,
     this.policy = UnsubmittedPolicy.exclude,
     Map<String, Map<int, Avail>>? availability,
+    Map<String, Map<int, (int, int)>>? availTimes,
     Set<String>? submitted,
     List<Assignment>? assignments,
     this.publishedAt,
@@ -356,6 +357,7 @@ class Period {
     this.serverSynced = false,
   })  : notes = notes ?? {},
         availability = availability ?? {},
+        availTimes = availTimes ?? {},
         submitted = submitted ?? <String>{},
         assignments = assignments ?? [];
 
@@ -368,6 +370,7 @@ class Period {
   PeriodStatus status;
   UnsubmittedPolicy policy;
   Map<String, Map<int, Avail>> availability; // staffId -> day -> 希望
+  Map<String, Map<int, (int, int)>> availTimes; // staffId -> day -> 出られる時間帯（0時からの分。開始, 終了）。なければ終日
   Set<String> submitted;
   List<Assignment> assignments;
   DateTime? publishedAt;
@@ -414,6 +417,7 @@ class Period {
         'availability': availability.map(
           (k, v) => MapEntry(k, v.map((d, a) => MapEntry(d.toString(), a.name))),
         ),
+        'availTimes': availTimes.map((k, v) => MapEntry(k, v.map((d, t) => MapEntry(d.toString(), [t.$1, t.$2])))),
         'submitted': submitted.toList(),
         'assignments': assignments.map((a) => a.toJson()).toList(),
         'publishedAt': publishedAt?.toIso8601String(),
@@ -435,6 +439,9 @@ class Period {
             k as String,
             (v as Map).map((d, a) => MapEntry(int.parse(d as String), Avail.values.byName(a as String))),
           ),
+        ),
+        availTimes: ((j['availTimes'] as Map?) ?? const {}).map(
+          (k, v) => MapEntry(k as String, (v as Map).map((d, t) => MapEntry(int.parse(d as String), ((t as List)[0] as int, t[1] as int)))),
         ),
         submitted: ((j['submitted'] as List?) ?? const []).cast<String>().toSet(),
         assignments: ((j['assignments'] as List?) ?? const [])

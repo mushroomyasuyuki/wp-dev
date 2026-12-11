@@ -138,6 +138,15 @@ class _Board {
     return n;
   }
 
+  /// 希望の時間帯（あれば）に、その勤務区分が収まるか。時間帯がなければ、いつでも収まる。
+  bool timeFits(String staffId, int day, String typeId) {
+    if (!period.submitted.contains(staffId)) return true;
+    final t = period.availTimes[staffId]?[day];
+    final type = data.typeById(typeId);
+    if (t == null || type == null) return true;
+    return t.$1 <= type.startMin && type.endMin <= t.$2;
+  }
+
   /// 制約を満たさない理由。満たすなら null。
   String? blockReason(Staff s, int day, String typeId, {bool allowExcluded = false}) {
     if (!s.active) return '無効';
@@ -146,6 +155,7 @@ class _Board {
     final av = effectiveAvail(period, s.id, day);
     if (av == null && !allowExcluded) return '未提出';
     if (av == Avail.ng) return '×';
+    if (!timeFits(s.id, day, typeId)) return '時間が合わない';
     if (worksOn(s.id, day)) return '同じ日に勤務';
     if (runIfAdded(s.id, day) > s.maxConsecutive) return '連勤の上限';
     final w = s.maxPerWeek;
@@ -278,7 +288,7 @@ String _reason(_Board board, AppData data, int day, String typeId) {
   if (data.staff.where((s) => s.active && s.canWorkType(typeId)).isEmpty) {
     return 'この区分に入れる人が登録されていません';
   }
-  const order = ['×', '未提出', '同じ日に勤務', '連勤の上限', '週の上限', '固定休', '区分外'];
+  const order = ['×', '未提出', '時間が合わない', '同じ日に勤務', '連勤の上限', '週の上限', '固定休', '区分外'];
   final parts = [for (final k in order) if ((counts[k] ?? 0) > 0) '$k ${counts[k]}人'];
   return parts.isEmpty ? '入れる人がいません' : parts.join('・');
 }

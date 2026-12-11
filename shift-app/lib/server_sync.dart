@@ -288,6 +288,8 @@ class ServerSync {
       status: p.status == PeriodStatus.published ? 'published' : 'collecting',
       deadline: p.deadline == null ? null : _ymd(p.deadline!),
       allowViewAll: _d.allowStaffViewAll,
+      openMin: _d.store?.openMin,
+      closeMin: _d.store?.closeMin,
       days: [
         for (var day = 1; day <= p.length; day++)
           (day: day, closed: isClosed(_d, p, day), holiday: holidayName(p.date(day))),
@@ -314,6 +316,7 @@ class ServerSync {
         p.supportsServer ? null : _ymd(p.end),
         p.deadline == null ? null : _ymd(p.deadline!),
         _d.allowStaffViewAll,
+        [_d.store?.openMin, _d.store?.closeMin],
         [for (var day = 1; day <= p.length; day++) [isClosed(_d, p, day), holidayName(p.date(day))]],
         if (p.status == PeriodStatus.published) ...[
           [for (final t in _d.shiftTypes) [t.id, t.name, t.startMin, t.endMin, t.colorIndex]],
@@ -426,6 +429,7 @@ class ServerSync {
         p.availability[s.staffId] = {
           for (final e in s.days.entries) if (e.key <= p.length) e.key: Avail.values[e.value - 1],
         };
+        p.availTimes[s.staffId] = {for (final e in s.times.entries) if (e.key <= p.length && p.availability[s.staffId]![e.key] != Avail.ng) e.key: e.value};
         p.submitted.add(s.staffId);
         final note = cleanText(s.note, max: 200);
         if (note.isEmpty) {

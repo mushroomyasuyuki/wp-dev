@@ -350,12 +350,18 @@ function handleManager(string $method, string $path): never
             $deadline = $dt->format('Y-m-d');
         }
         $allowAll = !empty($b['allowViewAll']) ? 1 : 0;
-        db()->prepare('INSERT INTO periods (store_id, ext_id, year, month, start_date, end_date, status, deadline, days_json, allow_view_all, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        $openMin = isset($b['openMin']) && is_int($b['openMin']) && $b['openMin'] >= 0 && $b['openMin'] < 1440 ? $b['openMin'] : null;
+        $closeMin = isset($b['closeMin']) && is_int($b['closeMin']) && $b['closeMin'] > 0 && $b['closeMin'] <= 2880 ? $b['closeMin'] : null;
+        if ($openMin === null || $closeMin === null || $closeMin <= $openMin) {
+            $openMin = null;
+            $closeMin = null;
+        }
+        db()->prepare('INSERT INTO periods (store_id, ext_id, year, month, start_date, end_date, status, deadline, days_json, allow_view_all, open_min, close_min, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                        ON DUPLICATE KEY UPDATE year = VALUES(year), month = VALUES(month), start_date = VALUES(start_date), end_date = VALUES(end_date),
                          status = VALUES(status), deadline = VALUES(deadline),
-                         days_json = VALUES(days_json), allow_view_all = VALUES(allow_view_all), updated_at = VALUES(updated_at)')
-            ->execute([$sid, $m[1], $year, $month, $startDate, $endDate, $status, $deadline, json_encode(array_values($days), JSON_UNESCAPED_UNICODE), $allowAll, nowSql()]);
+                         days_json = VALUES(days_json), allow_view_all = VALUES(allow_view_all), open_min = VALUES(open_min), close_min = VALUES(close_min), updated_at = VALUES(updated_at)')
+            ->execute([$sid, $m[1], $year, $month, $startDate, $endDate, $status, $deadline, json_encode(array_values($days), JSON_UNESCAPED_UNICODE), $allowAll, $openMin, $closeMin, nowSql()]);
         if ($status !== 'published') {
             db()->prepare('UPDATE periods SET schedule_json = NULL, published_at = NULL WHERE store_id = ? AND ext_id = ?')->execute([$sid, $m[1]]);
         }
@@ -378,16 +384,19 @@ function handleManager(string $method, string $path): never
         $subs->execute([$p['id']]);
         $out = [];
         foreach ($subs->fetchAll() as $row) {
-            $out[$row['ext_id']] = ['staff' => $row['ext_id'], 'note' => $row['note'], 'submittedAt' => $row['submitted_at'], 'days' => []];
+            $out[$row['ext_id']] = ['staff' => $row['ext_id'], 'note' => $row['note'], 'submittedAt' => $row['submitted_at'], 'days' => [], 'times' => []];
         }
-        $av = $pdo->prepare('SELECT st.ext_id, a.day, a.value FROM availability a JOIN staff st ON st.id = a.staff_id WHERE a.period_id = ?');
+        $av = $pdo->prepare('SELECT st.ext_id, a.day, a.value, a.from_min, a.to_min FROM availability a JOIN staff st ON st.id = a.staff_id WHERE a.period_id = ?');
         $av->execute([$p['id']]);
         foreach ($av->fetchAll() as $row) {
             if (isset($out[$row['ext_id']])) {
                 $out[$row['ext_id']]['days'][(string) $row['day']] = (int) $row['value'];
+                if ($row['from_min'] !== null && $row['to_min'] !== null) {
+                    $out[$row['ext_id']]['times'][(string) $row['day']] = [(int) $row['from_min'], (int) $row['to_min']];
+                }
             }
         }
-        json(200, ['ok' => true, 'submissions' => array_values(array_map(fn ($s) => $s + [], array_map(function ($s) { $s['days'] = (object) $s['days']; return $s; }, $out)))]);
+        json(200, ['ok' => true, 'submissions' => array_values(array_map(fn ($s) => $s + [], array_map(function ($s) { $s['days'] = (object) $s['days']; $s['times'] = (object) $s['times']; return $s; }, $out)))]);
     }
 
     // 確定したシフトの公開

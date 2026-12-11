@@ -189,3 +189,8 @@ sudo mariadb -e "DROP DATABASE shiftrestore"
 ## 追加：月を消すAPI（v0.5.3）
 - `DELETE /api/v1/periods/{id}`：アプリが、見本などの月を、サーバーから消すために使う。
 - 入れ替え：バックアップ → `app/` `public/` `bin/` を上書きするだけ（`migrate` は不要）。
+
+## 追加：希望の時間帯（v0.6.0）
+- スタッフが、○・△の日に、出られる時間（終日・午前・午後・時間指定）を入れられる。アプリが取り込んで、自動作成に使う。
+- お店の営業時間も、月の情報として預かる（時間を選ぶ範囲）。
+- 入れ替え：バックアップ → `app/` `public/` `bin/` を上書き → **`php bin/admin.php migrate`**（`availability` と `periods` に列が増える。何度実行しても安全）。

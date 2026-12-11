@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS periods (
   end_date        DATE         NULL,              -- 月をまたぐ期間の、最後の日
   status          ENUM('collecting','draft','published') NOT NULL,
   deadline        DATE         NULL,              -- この日の終わりまで希望を出せる（日本時間）
+  open_min        SMALLINT UNSIGNED NULL,         -- お店の営業時間（希望の時間を選ぶ範囲）
+  close_min       SMALLINT UNSIGNED NULL,
   days_json       MEDIUMTEXT   NOT NULL,          -- 日ごとの休業・祝日名（アプリが決めた内容）
   schedule_json   MEDIUMTEXT   NULL,              -- 確定したシフト（published のときだけ）
   allow_view_all  TINYINT(1)   NOT NULL DEFAULT 1,
@@ -53,6 +55,8 @@ CREATE TABLE IF NOT EXISTS availability (
   staff_id        INT UNSIGNED NOT NULL,
   day             TINYINT UNSIGNED NOT NULL,
   value           TINYINT UNSIGNED NOT NULL,      -- 1=○ 2=△ 3=×
+  from_min        SMALLINT UNSIGNED NULL,         -- 出られる時間帯の開始（0時からの分。NULL=終日）
+  to_min          SMALLINT UNSIGNED NULL,         -- 出られる時間帯の終了（翌日にまたがる場合は 1440 超え）
   PRIMARY KEY (period_id, staff_id, day),
   CONSTRAINT fk_av_period FOREIGN KEY (period_id) REFERENCES periods(id) ON DELETE CASCADE,
   CONSTRAINT fk_av_staff  FOREIGN KEY (staff_id)  REFERENCES staff(id)   ON DELETE CASCADE

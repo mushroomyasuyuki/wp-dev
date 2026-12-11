@@ -401,7 +401,7 @@ void main() {
     for (final m in ['2027年2月', '2027年3月']) {
       await tester.tap(find.byTooltip('次の月'));
       await tester.pumpAndSettle();
-      expect(find.text('${m}分のシフト'), findsOneWidget);
+      expect(find.text('$m分のシフト'), findsOneWidget);
     }
     expect(st.canMoveView(1), isFalse, reason: '3か月先まで');
     // 戻って、過去へ（11月は何もないので飛ばして、10月）

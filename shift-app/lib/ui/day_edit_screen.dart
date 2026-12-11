@@ -143,7 +143,7 @@ class _TypeBlock extends StatelessWidget {
                 ListTile(
                   leading: _badge(cnd.avail),
                   title: Text(cnd.staff.name),
-                  subtitle: Text(cnd.block == null ? '問題なし' : '注意：${cnd.block}', style: TextStyle(fontSize: 12, color: cnd.block == null ? C.okText : C.badText)),
+                  subtitle: Text('${cnd.block == null ? '問題なし' : '注意：${cnd.block}'}${_timeText(p, cnd.staff.id, day)}', style: TextStyle(fontSize: 12, color: cnd.block == null ? C.okText : C.badText)),
                   onTap: () => Navigator.pop(c, cnd),
                 ),
             ],
@@ -168,4 +168,12 @@ class _TypeBlock extends StatelessWidget {
     };
     return SizedBox(width: 60, child: Pill(text, bg: bg, fg: fg));
   }
+}
+
+/// その人の、その日に出られる時間（あれば）。「　希望：10:00〜15:00」
+String _timeText(Period p, String staffId, int day) {
+  final t = p.availTimes[staffId]?[day];
+  if (t == null || p.availability[staffId]?[day] == Avail.ng) return '';
+  String hm(int m) => '${(m ~/ 60) % 24}:${(m % 60).toString().padLeft(2, '0')}${m >= 1440 ? '（翌）' : ''}';
+  return '　希望：${hm(t.$1)}〜${hm(t.$2)}';
 }

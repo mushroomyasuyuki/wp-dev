@@ -442,4 +442,36 @@ void main() {
       expect(old.holidayDays, {'sun', 'hol'});
     });
   });
+
+  group('希望の時間帯', () {
+    test('時間帯に収まらない勤務区分には、入れない。収まる区分には入れる', () {
+      final (d, p) = sample(staffCount: 1);
+      final s = d.staff.first;
+      final early = d.shiftTypes.first; // 早番
+      final late = d.shiftTypes[1]; // 遅番
+      // 5日（火）は、早番の時間の中だけ出られる
+      p.availTimes[s.id] = {5: (early.startMin, early.endMin)};
+      final board = candidatesFor(d, p, 5, early.id).first;
+      expect(board.block, isNull, reason: '早番は収まる');
+      expect(candidatesFor(d, p, 5, late.id).first.block, '時間が合わない');
+      // 時間帯のない日は、どちらも入れる
+      expect(candidatesFor(d, p, 6, late.id).first.block, isNull);
+      // 自動作成でも、5日の遅番には入らない
+      final r = generateSchedule(d, p);
+      expect(r.assignments.where((a) => a.day == 5 && a.shiftTypeId == late.id), isEmpty);
+      // 未提出の人には、時間帯を見ない（未提出の扱いに従う）
+      p.submitted.clear();
+      expect(candidatesFor(d, p, 5, late.id).first.block, isNot('時間が合わない'));
+    });
+
+    test('時間帯は、保存して読み戻せる', () {
+      final (d, p) = sample(staffCount: 1);
+      p.availTimes[d.staff.first.id] = {5: (600, 900), 6: (720, 1500)};
+      final back = Period.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>);
+      expect(back.availTimes[d.staff.first.id], {5: (600, 900), 6: (720, 1500)});
+      // 古いデータ（時間帯なし）も読める
+      final j = p.toJson()..remove('availTimes');
+      expect(Period.fromJson(j).availTimes, isEmpty);
+    });
+  });
 }
