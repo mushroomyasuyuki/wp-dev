@@ -239,6 +239,21 @@ class ServerSync {
     }
   }
 
+  /// 見本などを消すとき、サーバーからも、その月を消す（つながっていなければ、何もしない）。
+  Future<void> removePeriods(List<String> ids) async {
+    final c = client;
+    for (final id in ids) {
+      _sent.remove(id);
+      if (c != null) {
+        try {
+          await c.deletePeriod(id);
+        } on ServerException catch (e) {
+          if (e.status != 404) rethrow;
+        }
+      }
+    }
+  }
+
   Future<void> removeStaff(String staffId) async {
     final c = client;
     await state.update((d) => d.staffTokens.remove(staffId));
@@ -330,7 +345,8 @@ class ServerSync {
         _sentStaff = staff;
       }
       for (final p in List<Period>.of(_d.periods)) {
-        if (!p.serverSynced) continue;
+        // つないだあとに、確定済みでまだ送っていない月（過去も）は、送る（スタッフが過去のシフトも見られる）
+        if (!p.serverSynced && p.status != PeriodStatus.published) continue;
         final sig = _periodSig(p);
         if (_sent[p.id] == sig) continue;
         if (p.status == PeriodStatus.published) {

@@ -185,3 +185,7 @@ sudo mariadb -e "DROP DATABASE shiftrestore"
 - スタッフのページの勤怠の実績に、店長のアプリがまだ取り込んでいない打刻も出る（「店長の確認待ち」）。
 - CSS の URL にバージョンを付け、更新後に古い CSS が残らないようにした。
 - 入れ替え：バックアップ → `app/` `public/` `bin/` を上書きするだけ（`migrate` は不要）。
+
+## 追加：月を消すAPI（v0.5.3）
+- `DELETE /api/v1/periods/{id}`：アプリが、見本などの月を、サーバーから消すために使う。
+- 入れ替え：バックアップ → `app/` `public/` `bin/` を上書きするだけ（`migrate` は不要）。

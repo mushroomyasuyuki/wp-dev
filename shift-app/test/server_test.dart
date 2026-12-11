@@ -5,6 +5,7 @@ import 'package:shift_app/app_state.dart';
 import 'package:shift_app/models.dart';
 import 'package:shift_app/scheduler.dart';
 import 'package:shift_app/server_client.dart';
+import 'package:shift_app/sample_data.dart';
 import 'package:shift_app/server_sync.dart';
 import 'package:shift_app/templates.dart';
 
@@ -346,6 +347,36 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
       st.data.store!.name = '新しい名前の店';
       await sync.syncStoreName();
       expect(await server.getPage(tok), contains('新しい名前の店'));
+    });
+
+    test('見本の過去シフト：サーバーにも送られ、スタッフのページで過去の月へ移れる。消すとサーバーからも消える', () async {
+      final st = await newApp();
+      final today = DateTime.now();
+      st.clock = () => today;
+      final sync = syncOf(st);
+      await sync.connect(server.baseUrl, key);
+      await sync.syncStaff();
+      final tok = st.data.staffTokens[st.data.staff.first.id]!;
+      var n = 0;
+      await st.update((d) => n = addSampleData(d, today));
+      expect(n, 3);
+      expect(st.data.periods.where(isSamplePeriod).length, 3);
+      expect(st.data.records.where(isSampleRecord), isNotEmpty);
+      await sync.autoPush(); // 確定済みで、まだ送っていない月も、送る
+      final page = await server.getPage(tok);
+      expect(page, contains('のシフト（確定）'));
+      expect(page, contains('?sp='), reason: '過去の月へ移れる');
+      // もう一度入れても、重ならない
+      await st.update((d) => n = addSampleData(d, today));
+      expect(n, 0);
+      // 消す
+      late List<String> ids;
+      await st.update((d) => ids = removeSampleData(d));
+      await sync.removePeriods(ids);
+      expect(st.data.periods.where(isSamplePeriod), isEmpty);
+      expect(st.data.records.where(isSampleRecord), isEmpty);
+      final after = await server.getPage(tok);
+      expect(after, isNot(contains('?sp=')));
     });
 
     test('勤怠の実績：自動で送られ、スタッフは自分の分だけ、月を動かして見られる。オフにすると消える', () async {

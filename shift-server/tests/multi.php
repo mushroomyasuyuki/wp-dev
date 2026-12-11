@@ -228,6 +228,9 @@ preg_match('/href="\?sp=(\d+)#schedule"[^>]*>◀/u', $r2['body'], $mm);
 $r3 = http('GET', '/s/' . $tx['x1'] . '?sp=' . ($mm[1] ?? 0));
 check('前の月へ移動すると、その月が出る（次の月リンクあり）', $r3['status'] === 200 && str_contains($r3['body'], '12月のシフト（確定）') && str_contains($r3['body'], '次の月'));
 check('存在しない sp は、いちばん新しい月に戻る', str_contains(http('GET', '/s/' . $tx['x1'] . '?sp=999999')['body'], '2月のシフト（確定）'));
+check('月を消せる', http('DELETE', '/api/v1/periods/pz', null, $auth($newA))['status'] === 200);
+check('消した月は、スタッフのページから消える', !str_contains(http('GET', '/s/' . $tx['x1'])['body'], '?sp=' . ($mm[1] ?? 0) . '#'));
+check('消した月をもう一度消すと 404', http('DELETE', '/api/v1/periods/pz', null, $auth($newA))['status'] === 404);
 check('確定したシフトは、いちばん新しい1か月分だけ出る', substr_count($r['body'], 'のシフト（確定）') === 1);
 
 echo "== お店の自動登録と、90日の自動削除 ==\n";
@@ -266,7 +269,7 @@ check('つながるたびに、最終接続日が新しくなる', strtotime((st
 
 echo "== 打刻の即時反映 ==\n";
 $pg = http('GET', '/s/' . $tx['x1'])['body'];
-check('CSS の URL にバージョンが付く', str_contains($pg, '/style.css?v=0.5.2'));
+check('CSS の URL にバージョンが付く', str_contains($pg, '/style.css?v=0.5.3'));
 echo "== 確定シフトを上に・タイムカード（GPS・QRコード） ==\n";
 $page = http('GET', '/s/' . $tx['x1'])['body'];
 check('確定したシフトが、希望の入力より上に出る', ($a = strpos($page, '月のシフト（確定）')) !== false && ($b = strpos($page, '月分の希望を入力')) !== false && $a < $b);
@@ -296,6 +299,7 @@ check('店長が、打刻を取り込める（出勤・退勤の2件、日本時
 cli('org:update', '1', '--max-stores=5');
 [$c, $o] = cli('store:add', '1', 'X店');
 $keyX = keyFrom($o);
+check('他のお店は、月を消せない（404）', ($dx = http('DELETE', '/api/v1/periods/px', null, $auth($keyX)))['status'] === 404, $dx['body']);
 $rx = http('GET', '/api/v1/punches', null, $auth($keyX));
 check('ほかのお店からは、見えない', $rx['status'] === 200 && count($rx['json']['punches'] ?? [1]) === 0, $o . $rx['body']);
 $ids = array_column($r['json']['punches'], 'id');

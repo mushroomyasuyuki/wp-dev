@@ -363,6 +363,14 @@ function handleManager(string $method, string $path): never
     }
 
     // スタッフが出した希望の取り込み
+    if ($method === 'DELETE' && preg_match('#^/api/v1/periods/([A-Za-z0-9_-]{1,40})$#', $path, $m)) {
+        $st = db()->prepare('DELETE FROM periods WHERE store_id = ? AND ext_id = ?');
+        $st->execute([$sid, $m[1]]);
+        if ($st->rowCount() === 0) {
+            throw new HttpError(404, '月が見つかりません。', 'not_found');
+        }
+        json(200, ['ok' => true]);
+    }
     if ($method === 'GET' && preg_match('#^/api/v1/periods/([A-Za-z0-9_-]{1,40})/availability$#', $path, $m)) {
         $p = findPeriod($sid, $m[1]);
         $pdo = db();

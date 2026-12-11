@@ -229,6 +229,10 @@ class ServerClient {
     await _call('POST', '/api/v1/punches/ack', {'ids': ids});
   }
 
+  Future<void> deletePeriod(String periodId) async {
+    await _call('DELETE', '/api/v1/periods/$periodId');
+  }
+
   Future<void> putPeriod(
     String periodId, {
     required int year,

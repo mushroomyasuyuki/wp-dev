@@ -45,13 +45,13 @@ class HomeScreen extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _arrow(Icons.chevron_left, '前の月', state.canMoveView(-1) ? () => state.moveView(-1) : null),
-                Text('${p.label}分のシフト', style: const TextStyle(fontSize: 13, color: C.muted, fontWeight: FontWeight.w400)),
+                Flexible(child: Text('${p.label}分のシフト', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, color: C.ink, fontWeight: FontWeight.w700))),
                 _arrow(Icons.chevron_right, '次の月', state.canMoveView(1) ? () => state.moveView(1) : null),
               ],
             ),
           ],
         ),
-        toolbarHeight: 72,
+        toolbarHeight: 92,
         actions: [
           IconButton(tooltip: '設定', icon: const Icon(Icons.settings_outlined), onPressed: () => go(const SettingsScreen())),
         ],
@@ -135,9 +135,9 @@ class HomeScreen extends StatelessWidget {
   Widget _arrow(IconData icon, String tip, VoidCallback? onTap) => IconButton(
         tooltip: tip,
         visualDensity: VisualDensity.compact,
-        constraints: const BoxConstraints(minWidth: 40, minHeight: 32),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 40),
         padding: EdgeInsets.zero,
-        iconSize: 22,
+        iconSize: 30,
         onPressed: onTap,
         icon: Icon(icon),
       );
