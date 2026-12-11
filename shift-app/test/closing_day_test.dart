@@ -364,4 +364,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2027年1月'), findsOneWidget);
   });
+
+  testWidgets('ホーム：確定済みのとき、上のボタンは「シフト作成（確定済み）」。一覧の「シフト作成」の行はない', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final st = await newState(DateTime(2026, 12, 7));
+    st.data.punchMode = false;
+    await tester.pumpWidget(AppScope(state: st, child: const ShiftApp()));
+    await tester.pumpAndSettle();
+    expect(find.text('シフト作成（確定済み）'), findsNothing);
+    await st.update((_) => st.currentPeriod().status = PeriodStatus.published);
+    await tester.pumpAndSettle();
+    expect(find.text('シフト作成（確定済み）'), findsOneWidget);
+    expect(find.text('出力・共有する'), findsNothing);
+    expect(find.text('シフト作成'), findsNothing, reason: '一覧の行は、なくなった');
+    await tester.tap(find.text('シフト作成（確定済み）'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('シフト作成'), findsWidgets);
+    expect(find.textContaining('確定済みです'), findsOneWidget);
+  });
 }

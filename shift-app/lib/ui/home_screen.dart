@@ -30,7 +30,7 @@ class HomeScreen extends StatelessWidget {
         ('希望を集めています', '従業員にシフト希望をリクエスト', () => go(const AvailabilityScreen())),
       PeriodStatus.collecting => ('希望がそろいました', '自動作成する', () => go(const ResultScreen(autoGenerate: true))),
       PeriodStatus.draft => ('下書きがあります', '確認して確定する', () => go(const ResultScreen())),
-      PeriodStatus.published => ('シフトが確定しました', '出力・共有する', () => go(const ResultScreen())),
+      PeriodStatus.published => ('シフトが確定しました', 'シフト作成（確定済み）', () => go(const ResultScreen())),
     };
 
     return Scaffold(
@@ -110,8 +110,6 @@ class HomeScreen extends StatelessWidget {
                 children: [
                   _link('勤怠（打刻の記録）', '${state.data.records.where((r) => r.outAt == null).length}人出勤中', () => go(const AttendanceScreen())),
                   _link('希望の入力', '$submitted / ${active.length}名', () => go(const AvailabilityScreen())),
-                  _link('シフト作成', switch (p.status) { PeriodStatus.collecting => '未作成', PeriodStatus.draft => '下書き', PeriodStatus.published => '確定済み' },
-                      () => go(const ResultScreen())),
                   _link('スタッフと条件', '${active.length}名', () => go(const StaffScreen())),
                   _link('必要人数', '曜日・日ごと', () => go(const RequirementsScreen()), last: true),
                 ],
