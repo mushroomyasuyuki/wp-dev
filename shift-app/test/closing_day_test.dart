@@ -385,6 +385,65 @@ void main() {
     expect(find.textContaining('確定済みです'), findsOneWidget);
   });
 
+  testWidgets('月の切り替え：3か月先まで進める。過去のシフトは見るだけで、直せない', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final st = await newState(DateTime(2026, 12, 7));
+    st.data.punchMode = false;
+    // 過去（10月）に、確定したシフトがある
+    final old = Period(id: 'pold', year: 2026, month: 10)..status = PeriodStatus.published;
+    st.data.periods.add(old);
+    await tester.pumpWidget(AppScope(state: st, child: const ShiftApp()));
+    await tester.pumpAndSettle();
+    expect(find.text('2027年1月分のシフト'), findsOneWidget);
+    // 先へ：2月、3月まで（今日12月の期間から数えて3か月先）
+    for (final m in ['2027年2月', '2027年3月']) {
+      await tester.tap(find.byTooltip('次の月'));
+      await tester.pumpAndSettle();
+      expect(find.text('${m}分のシフト'), findsOneWidget);
+    }
+    expect(st.canMoveView(1), isFalse, reason: '3か月先まで');
+    // 戻って、過去へ（11月は何もないので飛ばして、10月）
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byTooltip('前の月'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('2026年12月分のシフト'), findsOneWidget);
+    await tester.tap(find.byTooltip('前の月'));
+    await tester.pumpAndSettle();
+    expect(find.text('2026年10月分のシフト'), findsOneWidget);
+    expect(find.text('過去のシフトです（見るだけ）'), findsOneWidget);
+    expect(st.canMoveView(-1), isFalse);
+    await tester.tap(find.text('シフトを見る'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('過去のシフトです。見るだけで'), findsOneWidget);
+    expect(find.text('確定を取り消す'), findsNothing);
+    expect(find.text('作り直す'), findsNothing);
+    expect(find.text('自動作成'), findsNothing);
+    // 自動作成も、過去の月には効かない
+    expect(old.status, PeriodStatus.published);
+  });
+
+  testWidgets('設定の「過去のシフト」から、過去の月をホームに出せる', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final st = await newState(DateTime(2026, 12, 7));
+    st.data.punchMode = false;
+    st.data.periods.add(Period(id: 'pold', year: 2026, month: 10)..status = PeriodStatus.published);
+    await tester.pumpWidget(AppScope(state: st, child: const ShiftApp()));
+    await tester.pumpAndSettle();
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('過去のシフト'));
+    await tester.pumpAndSettle();
+    expect(find.text('2026年10月分のシフト'), findsOneWidget);
+    await tester.tap(find.text('2026年10月分のシフト'));
+    await tester.pumpAndSettle();
+    expect(find.text('過去のシフトです（見るだけ）'), findsOneWidget);
+  });
+
   testWidgets('お店の情報：名前・業種・営業時間をあとから直せる（深夜の閉店は「翌」）', (tester) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;

@@ -88,13 +88,71 @@ class AppState extends ChangeNotifier {
     sync.scheduleAutoPush();
   }
 
-  /// 次の期間（締め日が末日なら、次の月）を取得（なければ作る）。
-  /// 締め日が決まっているお店は、今の期間の次の期間（例：20日締めで 12/7 なら、12/21〜1/20）。
+  /// 画面に出している月（年, 月）。なければ、いつもの「次に作る月」。アプリを開き直すと、戻る。
+  (int, int)? viewLabel;
+
+  /// 今日を含む期間の、終わる月。
+  (int, int) get todayLabel => periodLabelOf(data.store?.closingDay ?? 0, clock());
+
+  /// いつもの「次に作る月」。
+  (int, int) get defaultLabel {
+    final (y, m) = todayLabel;
+    final n = DateTime(y, m + 1, 1);
+    return (n.year, n.month);
+  }
+
+  /// いま画面に出している月。
+  (int, int) get shownLabel => viewLabel ?? defaultLabel;
+
+  /// 切り替えられる月（古い順）：作ったシフトが残る過去の月・今の期間・3か月先まで。
+  List<(int, int)> navLabels() {
+    final (cy, cm) = todayLabel;
+    final set = <int>{};
+    for (var i = 0; i <= 3; i++) {
+      final d = DateTime(cy, cm + i, 1);
+      set.add(d.year * 100 + d.month);
+    }
+    for (final p in data.periods) {
+      final past = p.year * 100 + p.month < cy * 100 + cm;
+      if (past && (p.status != PeriodStatus.collecting || p.assignments.isNotEmpty)) set.add(p.year * 100 + p.month);
+    }
+    final l = set.toList()..sort();
+    return [for (final k in l) (k ~/ 100, k % 100)];
+  }
+
+  bool canMoveView(int delta) {
+    final l = navLabels();
+    final i = l.indexOf(shownLabel);
+    if (i < 0) return false;
+    return i + delta >= 0 && i + delta < l.length;
+  }
+
+  void moveView(int delta) {
+    if (!canMoveView(delta)) return;
+    final l = navLabels();
+    final t = l[l.indexOf(shownLabel) + delta];
+    viewLabel = t == defaultLabel ? null : t;
+    notifyListeners();
+  }
+
+  void showLabel(int year, int month) {
+    viewLabel = (year, month) == defaultLabel ? null : (year, month);
+    notifyListeners();
+  }
+
+  /// 終わった期間か（見るだけ。直せない）。
+  bool isPastPeriod(Period p) {
+    final t = clock();
+    return p.end.isBefore(DateTime(t.year, t.month, t.day));
+  }
+
+  /// 画面に出している月の期間を取得（なければ作る）。
+  /// 何も選んでいなければ、今の期間の次の期間（例：20日締めで 12/7 なら、12/21〜1/20）。
   Period currentPeriod() {
     final now = clock();
     final closing = data.store?.closingDay ?? 0;
-    final (curYear, curMonth) = periodLabelOf(closing, now); // 今日を含む期間の、終わる月
-    final nextLabel = DateTime(curYear, curMonth + 1, 1);
+    final (vy, vm) = shownLabel;
+    final nextLabel = DateTime(vy, vm, 1);
     for (final p in data.periods) {
       if (p.year == nextLabel.year && p.month == nextLabel.month) return p;
     }
@@ -102,7 +160,8 @@ class AppState extends ChangeNotifier {
     // 提出期限を、今の期間の締め日の◯日前に、自動で入れる（もう過ぎていれば入れない）。
     final before = data.store?.deadlineDaysBefore;
     if (before != null) {
-      final curEnd = periodRange(closing, curYear, curMonth).$2;
+      final prev = DateTime(nextLabel.year, nextLabel.month - 1, 1);
+      final curEnd = periodRange(closing, prev.year, prev.month).$2;
       final dl = DateTime(curEnd.year, curEnd.month, curEnd.day - before);
       final today = DateTime(now.year, now.month, now.day);
       if (!dl.isBefore(today)) {

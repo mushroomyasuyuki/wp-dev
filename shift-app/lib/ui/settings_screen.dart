@@ -10,8 +10,9 @@ import 'server_settings.dart';
 import 'web_punch.dart';
 import 'shift_type_editor.dart';
 import 'store_edit_screen.dart';
+import 'past_periods_screen.dart';
 
-const appVersion = '0.8.2';
+const appVersion = '0.9.0';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {
@@ -38,6 +39,16 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: Text('${store.industry}・${hhmm(store.openMin)}〜${hhmm(store.closeMin)}・'
                     '定休：${store.closedWeekdays.isEmpty ? 'なし' : (store.closedWeekdays.toList()..sort()).map((w) => weekdayLabels[w]).join('')}'
                     '${store.closedOnHolidays ? '・祝日' : ''}'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            CardBox(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PastPeriodsScreen())),
+                trailing: const Icon(Icons.chevron_right, color: C.muted),
+                title: const Text('過去のシフト'),
+                subtitle: const Text('終わった月のシフトを見る（見るだけ）'),
               ),
             ),
             const SizedBox(height: 8),

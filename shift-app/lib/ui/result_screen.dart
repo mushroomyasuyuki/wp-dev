@@ -39,7 +39,7 @@ class _ResultScreenState extends State<ResultScreen> {
   Future<void> _generate({bool again = false}) async {
     final state = AppScope.of(context);
     final p = state.currentPeriod();
-    if (p.status == PeriodStatus.published) return;
+    if (p.status == PeriodStatus.published || state.isPastPeriod(p)) return;
     if (again) _seed++;
     final r = generateSchedule(state.data, p, seed: _seed);
     await state.update((_) {
@@ -115,6 +115,7 @@ class _ResultScreenState extends State<ResultScreen> {
     final d = state.data;
     final p = state.currentPeriod();
     final hasDraft = p.status != PeriodStatus.collecting;
+    final past = state.isPastPeriod(p); // 過去のシフトは、見るだけ
     final r = evaluateSchedule(d, p);
     final shortDays = {for (final s in r.shortages) s.day};
 
@@ -122,7 +123,7 @@ class _ResultScreenState extends State<ResultScreen> {
       appBar: AppBar(
         title: Text('${p.label} シフト作成'),
         actions: [
-          if (p.status != PeriodStatus.published)
+          if (p.status != PeriodStatus.published && !past)
             TextButton(onPressed: () => _generate(again: hasDraft), child: Text(hasDraft ? '作り直す' : '自動作成')),
         ],
       ),
@@ -141,7 +142,9 @@ class _ResultScreenState extends State<ResultScreen> {
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  if (p.status == PeriodStatus.published)
+                  if (past)
+                    const Padding(padding: EdgeInsets.only(bottom: 12), child: Notice('過去のシフトです。見るだけで、直せません。', kind: NoticeKind.info))
+                  else if (p.status == PeriodStatus.published)
                     const Padding(padding: EdgeInsets.only(bottom: 12), child: Notice('確定済みです。直すときは、下の「確定を取り消す」を押します。', kind: NoticeKind.ok)),
                   Row(
                     children: [
@@ -167,10 +170,10 @@ class _ResultScreenState extends State<ResultScreen> {
                           mainAxisSpacing: 4,
                           crossAxisSpacing: 4,
                           childAspectRatio: 0.95,
-                          children: [for (final day in monthCells(p)) _cell(d, p, day, shortDays.contains(day))],
+                          children: [for (final day in monthCells(p)) _cell(d, p, day, shortDays.contains(day), past)],
                         ),
                         const SizedBox(height: 6),
-                        const Text('数字は「入る人数 / 必要人数」。日付をタップして調整します。', style: TextStyle(fontSize: 11, color: C.muted)),
+                        Text(past ? '数字は「入る人数 / 必要人数」。' : '数字は「入る人数 / 必要人数」。日付をタップして調整します。', style: TextStyle(fontSize: 11, color: C.muted)),
                       ],
                     ),
                   ),
@@ -186,8 +189,8 @@ class _ResultScreenState extends State<ResultScreen> {
                               title: Text('${p.date(s.day).month}/${p.date(s.day).day}（${weekdayLabels[p.date(s.day).weekday]}）　${d.typeById(s.typeId)?.name ?? ''} あと${s.missing}人',
                                   style: const TextStyle(fontSize: 14, color: C.badText, fontWeight: FontWeight.w700)),
                               subtitle: Text('理由：${s.reason}', style: const TextStyle(fontSize: 12)),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => _openDay(s.day),
+                              trailing: past ? null : const Icon(Icons.chevron_right),
+                              onTap: past ? null : () => _openDay(s.day),
                             ),
                           if (r.shortages.length > 8)
                             Padding(padding: const EdgeInsets.all(12), child: Text('ほか${r.shortages.length - 8}件', style: const TextStyle(color: C.muted))),
@@ -196,7 +199,7 @@ class _ResultScreenState extends State<ResultScreen> {
                     ),
                   ],
                   const SizedBox(height: 16),
-                  if (p.status == PeriodStatus.draft) ...[
+                  if (p.status == PeriodStatus.draft && !past) ...[
                     FilledButton(onPressed: () => _publish(p, r), child: const Text('確認して確定する')),
                     const SizedBox(height: 6),
                     const Text('不足が残っていても確定できます。', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: C.muted)),
@@ -209,11 +212,11 @@ class _ResultScreenState extends State<ResultScreen> {
                     const SizedBox(height: 8),
                     OutlinedButton.icon(onPressed: () => _shareCsv(d, p), icon: const Icon(Icons.table_view_outlined), label: const Text('CSVで共有する（給与ソフト・表計算向け）')),
                     const SizedBox(height: 8),
-                    if (AppScope.of(context).sync.connected) ...[
+                    if (AppScope.of(context).sync.connected && !past) ...[
                       OutlinedButton.icon(onPressed: () => _publishToServer(p), icon: const Icon(Icons.cloud_upload_outlined), label: const Text('スタッフのページに公開し直す')),
                       const SizedBox(height: 8),
                     ],
-                    TextButton(onPressed: () => _unpublish(p), child: const Text('確定を取り消す')),
+                    if (!past) TextButton(onPressed: () => _unpublish(p), child: const Text('確定を取り消す')),
                   ],
                 ],
               ),
@@ -237,7 +240,7 @@ class _ResultScreenState extends State<ResultScreen> {
         ),
       );
 
-  Widget _cell(AppData d, Period p, int? day, bool short) {
+  Widget _cell(AppData d, Period p, int? day, bool short, bool past) {
     if (day == null) return const SizedBox.shrink();
     if (isClosed(d, p, day)) {
       return Container(
@@ -254,7 +257,7 @@ class _ResultScreenState extends State<ResultScreen> {
       label: '${p.date(day).month}月${p.date(day).day}日 $filled人 必要$need人${short ? ' 不足あり' : ''}${note.isEmpty ? '' : ' メモ：$note'}',
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
-        onTap: () => _openDay(day),
+        onTap: past ? null : () => _openDay(day),
         child: Container(
           decoration: BoxDecoration(
             color: short ? C.badBg : Colors.white,

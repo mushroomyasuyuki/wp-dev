@@ -24,7 +24,9 @@ class HomeScreen extends StatelessWidget {
 
     void go(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
 
+    final past = state.isPastPeriod(p);
     final (String title, String button, VoidCallback action) = switch (p.status) {
+      _ when past => ('過去のシフトです（見るだけ）', 'シフトを見る', () => go(const ResultScreen())),
       _ when active.isEmpty => ('まずスタッフを登録しましょう', 'スタッフを登録する', () => go(const StaffScreen())),
       PeriodStatus.collecting when submitted < active.length =>
         ('希望を集めています', '従業員にシフト希望をリクエスト', () => go(const AvailabilityScreen())),
@@ -39,7 +41,14 @@ class HomeScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(d.store!.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            Text('${p.label}分のシフト', style: const TextStyle(fontSize: 13, color: C.muted, fontWeight: FontWeight.w400)),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _arrow(Icons.chevron_left, '前の月', state.canMoveView(-1) ? () => state.moveView(-1) : null),
+                Text('${p.label}分のシフト', style: const TextStyle(fontSize: 13, color: C.muted, fontWeight: FontWeight.w400)),
+                _arrow(Icons.chevron_right, '次の月', state.canMoveView(1) ? () => state.moveView(1) : null),
+              ],
+            ),
           ],
         ),
         toolbarHeight: 72,
@@ -59,7 +68,7 @@ class HomeScreen extends StatelessWidget {
                   const Text('今の状況', style: TextStyle(fontSize: 12, color: C.muted)),
                   const SizedBox(height: 4),
                   Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                  if (active.isNotEmpty) ...[
+                  if (active.isNotEmpty && !past) ...[
                     const SizedBox(height: 12),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -89,7 +98,7 @@ class HomeScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             FilledButton(onPressed: action, child: Text(button)),
-            if (p.status == PeriodStatus.collecting && submitted > 0 && submitted < active.length) ...[
+            if (p.status == PeriodStatus.collecting && !past && submitted > 0 && submitted < active.length) ...[
               const SizedBox(height: 8),
               OutlinedButton(onPressed: () => go(const ResultScreen(autoGenerate: true)), child: const Text('いまの希望で自動作成する')),
             ],
@@ -109,7 +118,7 @@ class HomeScreen extends StatelessWidget {
               child: Column(
                 children: [
                   _link('勤怠（打刻の記録）', '${state.data.records.where((r) => r.outAt == null).length}人出勤中', () => go(const AttendanceScreen())),
-                  _link('希望の入力', '$submitted / ${active.length}名', () => go(const AvailabilityScreen())),
+                  if (!past) _link('希望の入力', '$submitted / ${active.length}名', () => go(const AvailabilityScreen())),
                   _link('スタッフと条件', '${active.length}名', () => go(const StaffScreen())),
                   _link('必要人数', '曜日・日ごと', () => go(const RequirementsScreen()), last: true),
                 ],
@@ -122,6 +131,16 @@ class HomeScreen extends StatelessWidget {
       ),
     );
   }
+
+  Widget _arrow(IconData icon, String tip, VoidCallback? onTap) => IconButton(
+        tooltip: tip,
+        visualDensity: VisualDensity.compact,
+        constraints: const BoxConstraints(minWidth: 40, minHeight: 32),
+        padding: EdgeInsets.zero,
+        iconSize: 22,
+        onPressed: onTap,
+        icon: Icon(icon),
+      );
 
   Widget _link(String label, String value, VoidCallback onTap, {bool last = false}) => InkWell(
         onTap: onTap,
