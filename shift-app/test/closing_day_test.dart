@@ -481,6 +481,36 @@ void main() {
     expect(candidatesFor(st.data, p, day, late.id).firstWhere((c) => c.staff.id == staff.id).block, '時間が合わない');
   });
 
+  testWidgets('設定のサーバー連携：つながっているときは小さくまとまり、「詳しく」を開くと、接続をやめられる', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final st = await newState(DateTime(2026, 12, 7));
+    st.data.punchMode = false;
+    st.sync.autoPushEnabled = false;
+    await st.setServerKey('a' * 43);
+    await st.update((d) => d.serverUrl = 'https://shift.example.jp');
+    await tester.pumpWidget(AppScope(state: st, child: const ShiftApp()));
+    await tester.pumpAndSettle();
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
+    await tester.pumpAndSettle();
+    final list = find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.textContaining('つながっています'), 400, scrollable: list);
+    expect(find.text('スタッフのページ（サーバー）'), findsOneWidget);
+    expect(find.text('スタッフが全員のシフトを見られる'), findsOneWidget);
+    expect(find.text('接続をやめる'), findsNothing, reason: '「詳しく」を開くまで、隠れている');
+    await tester.drag(list, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('詳しく'), findsOneWidget);
+    await tester.tap(find.textContaining('詳しく'));
+    await tester.pumpAndSettle();
+    await tester.drag(list, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.text('接続をやめる'), findsOneWidget);
+    expect(find.text('接続を確かめる'), findsOneWidget);
+    expect(find.textContaining('時給、PIN、連絡先は送りません'), findsOneWidget);
+  });
+
   testWidgets('お店の情報：名前・業種・営業時間をあとから直せる（深夜の閉店は「翌」）', (tester) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;

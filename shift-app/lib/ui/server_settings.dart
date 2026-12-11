@@ -129,49 +129,45 @@ class _ServerCardState extends State<ServerCard> {
           if (connected) ...[
             Row(
               children: [
-                const Icon(Icons.cloud_done_outlined, color: C.okText),
+                const Icon(Icons.cloud_done_outlined, color: C.okText, size: 20),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'つながっています\n$host',
-                    style: const TextStyle(fontSize: 14, height: 1.5),
-                  ),
-                ),
+                Expanded(child: Text('つながっています（$host）', style: const TextStyle(fontSize: 13, height: 1.4))),
               ],
             ),
-            const SizedBox(height: 8),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'スタッフが全員のシフトを見られる',
-                style: TextStyle(fontSize: 14),
-              ),
-              subtitle: const Text(
-                'オフにすると、スタッフには自分のシフトだけが見えます（次に確定・公開するときから）',
-                style: TextStyle(fontSize: 12),
-              ),
+              title: const Text('スタッフが全員のシフトを見られる', style: TextStyle(fontSize: 14)),
+              subtitle: const Text('オフにすると、スタッフには自分のシフトだけが見えます（次に確定・公開するときから）', style: TextStyle(fontSize: 12)),
               value: state.data.allowStaffViewAll,
               onChanged: (v) => state.update((d) => d.allowStaffViewAll = v),
             ),
-            Row(
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              title: const Text('詳しく（送る内容・接続をやめる）', style: TextStyle(fontSize: 13)),
               children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: busy ? null : _check,
-                    child: const Text('接続を確かめる'),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'サーバーに送るのは、スタッフの表示名、希望、確定シフト、勤怠の実績（日付・出勤・退勤・実働時間）です。時給、PIN、連絡先は送りません。通信は https だけです。',
+                    style: TextStyle(fontSize: 12, color: C.muted, height: 1.6),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: C.bad,
-                      side: const BorderSide(color: C.bad),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: OutlinedButton(onPressed: busy ? null : _check, child: const Text('接続を確かめる'))),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(foregroundColor: C.bad, side: const BorderSide(color: C.bad)),
+                        onPressed: busy ? null : _disconnect,
+                        child: const Text('接続をやめる'),
+                      ),
                     ),
-                    onPressed: busy ? null : _disconnect,
-                    child: const Text('接続をやめる'),
-                  ),
+                  ],
                 ),
+                const SizedBox(height: 8),
               ],
             ),
           ] else ...[
@@ -243,11 +239,13 @@ class _ServerCardState extends State<ServerCard> {
             const SizedBox(height: 10),
             Notice(info!, kind: NoticeKind.ok),
           ],
-          const SizedBox(height: 10),
-          const Text(
-            'サーバーに送るのは、スタッフの表示名、希望、確定シフト、勤怠の実績（日付・出勤・退勤・実働時間）です。時給、PIN、連絡先は送りません。通信は https だけです。',
-            style: TextStyle(fontSize: 11, color: C.muted, height: 1.6),
-          ),
+          if (!connected) ...[
+            const SizedBox(height: 10),
+            const Text(
+              'サーバーに送るのは、スタッフの表示名、希望、確定シフト、勤怠の実績（日付・出勤・退勤・実働時間）です。時給、PIN、連絡先は送りません。通信は https だけです。',
+              style: TextStyle(fontSize: 11, color: C.muted, height: 1.6),
+            ),
+          ],
         ],
       ),
     );

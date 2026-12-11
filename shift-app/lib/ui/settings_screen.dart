@@ -14,7 +14,7 @@ import 'store_edit_screen.dart';
 import 'past_periods_screen.dart';
 import '../sample_data.dart';
 
-const appVersion = '0.10.2';
+const appVersion = '0.10.3';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {
@@ -131,8 +131,6 @@ class SettingsScreen extends StatelessWidget {
             const SectionLabel('休日出勤の扱い（給与）'),
             HolidayPayEditor(store: store, onChanged: () => state.update((_) {})),
             const SizedBox(height: 16),
-            const SectionLabel('サーバーとの連携（スタッフのページ）'),
-            const ServerCard(),
             if (state.sync.connected) ...[const SizedBox(height: 16), const SectionLabel('スタッフのページでの打刻'), const WebPunchCard()],
             const SizedBox(height: 16),
             const SectionLabel('打刻（タイムカード）'),
@@ -196,6 +194,9 @@ class SettingsScreen extends StatelessWidget {
               onChanged: () => state.update((_) {}),
             ),
             const SizedBox(height: 24),
+            const SectionLabel('スタッフのページ（サーバー）'),
+            const ServerCard(),
+            const SizedBox(height: 16),
             const SectionLabel('データ'),
             const Notice('このアプリのデータは、この端末の中だけに保存され、外部には送信されません。機種変更やアプリの削除でデータは消えます（引き継ぎはサーバー版で対応予定）。',
                 kind: NoticeKind.info),
