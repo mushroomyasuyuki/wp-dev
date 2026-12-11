@@ -320,6 +320,13 @@ check('新しいQRは使える', $pun($tx['x1'], ['kind' => 'in', 'qr' => $r2['j
 http('POST', '/api/v1/store/qr', ['enabled' => false], $auth($newA));
 check('QRをやめると、使えない', http('GET', '/q/' . $r2['json']['token'])['status'] === 404);
 
+echo "== お店の名前の変更 ==\n";
+$r = http('PUT', '/api/v1/store', ['name' => '名前を変えた店'], $auth($newA));
+check('お店の名前を変えられる', $r['status'] === 200 && ($r['json']['storeName'] ?? '') === '名前を変えた店', $r['body']);
+check('スタッフのページと、QRのページに、新しい名前が出る', str_contains(http('GET', '/s/' . $tx['x1'])['body'], '名前を変えた店'));
+check('空の名前は 400', http('PUT', '/api/v1/store', ['name' => '  '], $auth($newA))['status'] === 400);
+check('キーなしでは変えられない', http('PUT', '/api/v1/store', ['name' => 'x'])['status'] === 401);
+
 echo "== ウェブからの管理コマンド ==\n";
 check('/bin/admin.php は、ウェブから開けない', in_array(http('GET', '/bin/admin.php')['status'], [404, 403], true));
 check('/setup は、複数組織モードでは使えない（設定の合言葉がない）', http('GET', '/setup')['status'] === 404);

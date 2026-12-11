@@ -9,8 +9,9 @@ import 'holiday_settings.dart';
 import 'server_settings.dart';
 import 'web_punch.dart';
 import 'shift_type_editor.dart';
+import 'store_edit_screen.dart';
 
-const appVersion = '0.6.4';
+const appVersion = '0.7.0';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {
@@ -31,6 +32,8 @@ class SettingsScreen extends StatelessWidget {
             CardBox(
               padding: EdgeInsets.zero,
               child: ListTile(
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StoreEditScreen())),
+                trailing: const Row(mainAxisSize: MainAxisSize.min, children: [Text('変える', style: TextStyle(fontSize: 13, color: C.muted)), Icon(Icons.chevron_right, color: C.muted)]),
                 title: Text(store.name),
                 subtitle: Text('${store.industry}・${hhmm(store.openMin)}〜${hhmm(store.closeMin)}・'
                     '定休：${store.closedWeekdays.isEmpty ? 'なし' : (store.closedWeekdays.toList()..sort()).map((w) => weekdayLabels[w]).join('')}'

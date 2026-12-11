@@ -132,6 +132,14 @@ class ServerSync {
     });
   }
 
+  /// お店の名前が変わったとき、スタッフのページの名前も直す（つながっていないときは、何もしない）。
+  Future<void> syncStoreName() async {
+    final c = client;
+    final name = _d.store?.name.trim() ?? '';
+    if (c == null || name.isEmpty) return;
+    await c.putStoreName(name);
+  }
+
   Future<void> disablePunchLocation() async {
     final c = client;
     if (c == null) throw ServerException('サーバーにつながっていません。');

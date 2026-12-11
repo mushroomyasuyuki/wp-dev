@@ -337,6 +337,17 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
       expect(await server.getPage(tok), isNot(contains('1月のシフト（確定）')));
     });
 
+    test('お店の名前を変えると、スタッフのページの名前も変わる', () async {
+      final st = await newApp();
+      final sync = syncOf(st);
+      await sync.connect(server.baseUrl, key);
+      await sync.syncStaff();
+      final tok = st.data.staffTokens[st.data.staff.first.id]!;
+      st.data.store!.name = '新しい名前の店';
+      await sync.syncStoreName();
+      expect(await server.getPage(tok), contains('新しい名前の店'));
+    });
+
     test('通信できないとき（サーバーが止まっている）は、日本語の説明で失敗する', () async {
       final c = ServerClient(Uri.parse('http://127.0.0.1:9'), 'a' * 43, allowHttp: true, timeout: const Duration(seconds: 3));
       await expectLater(c.connect(), throwsA(predicate<ServerException>((e) => e.message.contains('つながりません'))));

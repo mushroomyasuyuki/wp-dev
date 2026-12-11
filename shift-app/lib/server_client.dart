@@ -175,6 +175,11 @@ class ServerClient {
     await _call('DELETE', '/api/v1/staff/$staffId');
   }
 
+  /// お店の名前を変える（スタッフのページに出る名前）。
+  Future<void> putStoreName(String name) async {
+    await _call('PUT', '/api/v1/store', {'name': name});
+  }
+
   /// お店の場所と、打刻できる距離（GPSでの打刻）を送る。lat が null なら、GPSでの打刻をやめる。
   Future<void> putPunchLocation({double? lat, double? lng, int? radius}) async {
     await _call('PUT', '/api/v1/store/punch', lat == null ? {'enabled': false} : {'lat': lat, 'lng': lng, 'radius': radius});

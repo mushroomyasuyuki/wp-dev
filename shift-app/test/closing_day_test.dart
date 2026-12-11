@@ -384,4 +384,27 @@ void main() {
     expect(find.textContaining('シフト作成'), findsWidgets);
     expect(find.textContaining('確定済みです'), findsOneWidget);
   });
+
+  testWidgets('お店の情報：名前・業種・営業時間をあとから直せる（深夜の閉店は「翌」）', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final st = await newState(DateTime(2026, 12, 7));
+    st.data.punchMode = false;
+    await tester.pumpWidget(AppScope(state: st, child: const ShiftApp()));
+    await tester.pumpAndSettle();
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('変える'));
+    await tester.pumpAndSettle();
+    expect(find.text('お店の情報'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'お店の名前'), 'みどり亭');
+    await tester.enterText(find.widgetWithText(TextField, '業種（表示だけに使います）'), '居酒屋');
+    await tester.pump();
+    await tester.tap(find.text('保存する'));
+    await tester.pumpAndSettle();
+    expect(st.data.store!.name, 'みどり亭');
+    expect(st.data.store!.industry, '居酒屋');
+    expect(find.textContaining('みどり亭'), findsWidgets);
+  });
 }

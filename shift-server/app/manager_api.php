@@ -169,6 +169,17 @@ function handleManager(string $method, string $path): never
         json(200, ['ok' => true]);
     }
 
+    // お店の名前を変える（スタッフのページ・QRのページの表示が変わる）
+    if ($method === 'PUT' && $path === '/api/v1/store') {
+        $b = readJsonBody();
+        $name = cleanString($b['name'] ?? '', 60);
+        if ($name === '') {
+            throw new HttpError(400, 'お店の名前が正しくありません。', 'bad_request');
+        }
+        db()->prepare('UPDATE stores SET name = ? WHERE id = ?')->execute([$name, $sid]);
+        json(200, ['ok' => true, 'storeName' => $name]);
+    }
+
     // 打刻の設定：GPS（お店の場所と、打刻できる距離）。enabled=false で、GPSでの打刻をやめる。
     if ($method === 'PUT' && $path === '/api/v1/store/punch') {
         $b = readJsonBody();
