@@ -288,6 +288,7 @@ class ServerSync {
       status: p.status == PeriodStatus.published ? 'published' : 'collecting',
       deadline: p.deadline == null ? null : _ymd(p.deadline!),
       allowViewAll: _d.allowStaffViewAll,
+      label: p.isCustom ? p.label : null,
       openMin: _d.store?.openMin,
       closeMin: _d.store?.closeMin,
       days: [
@@ -316,7 +317,7 @@ class ServerSync {
         p.supportsServer ? null : _ymd(p.end),
         p.deadline == null ? null : _ymd(p.deadline!),
         _d.allowStaffViewAll,
-        [_d.store?.openMin, _d.store?.closeMin],
+        [_d.store?.openMin, _d.store?.closeMin, p.isCustom ? p.label : null],
         [for (var day = 1; day <= p.length; day++) [isClosed(_d, p, day), holidayName(p.date(day))]],
         if (p.status == PeriodStatus.published) ...[
           [for (final t in _d.shiftTypes) [t.id, t.name, t.startMin, t.endMin, t.colorIndex]],

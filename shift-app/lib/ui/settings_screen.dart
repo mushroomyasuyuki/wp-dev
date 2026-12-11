@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../rules.dart';
+import '../app_state.dart';
 import '../models.dart';
 import '../scheduler.dart';
 import 'common.dart';
@@ -12,7 +13,7 @@ import 'shift_type_editor.dart';
 import 'store_edit_screen.dart';
 import 'past_periods_screen.dart';
 
-const appVersion = '0.10.4';
+const appVersion = '0.11.0';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {
@@ -57,33 +58,110 @@ class SettingsScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  DropdownButtonFormField<int>(
-                    initialValue: store.closingDay,
-                    decoration: const InputDecoration(labelText: '締め日'),
-                    items: [
-                      const DropdownMenuItem(value: 0, child: Text('末日（月ごと）')),
-                      for (var c = 1; c <= 28; c++) DropdownMenuItem(value: c, child: Text('毎月$c日')),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    key: ValueKey('ptype-${_periodType(store)}'),
+                    initialValue: _periodType(store),
+                    decoration: const InputDecoration(labelText: 'シフトの区切り方'),
+                    items: const [
+                      DropdownMenuItem(value: 'month', child: Text('月ごと')),
+                      DropdownMenuItem(value: 'week', child: Text('1週間ごと')),
+                      DropdownMenuItem(value: 'jun', child: Text('10日ごと（旬）')),
+                      DropdownMenuItem(value: 'days', child: Text('日数を決める（15日など）')),
                     ],
                     onChanged: (v) async {
-                      if (v == null || v == store.closingDay) return;
-                      await state.update((_) => store.closingDay = v);
-                      await state.applyPeriodSettings();
+                      if (v == null || v == _periodType(store)) return;
+                      await _setPeriodType(state, store, v);
                     },
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    store.closingDay == 0
-                        ? 'シフトは、月ごと（1日〜末日）に作ります。'
-                        : 'シフトは、締め日の翌日から、次の締め日までの期間に作ります（例：${store.closingDay + 1}日〜翌月${store.closingDay}日）。期間は、終わる月の名前で呼びます。',
-                    style: const TextStyle(fontSize: 12, color: C.muted),
-                  ),
+                  const SizedBox(height: 8),
+                  if (store.periodMode == 'month') ...[
+                    DropdownButtonFormField<int>(
+                      initialValue: store.closingDay,
+                      decoration: const InputDecoration(labelText: '締め日'),
+                      items: [
+                        const DropdownMenuItem(value: 0, child: Text('末日（月ごと）')),
+                        for (var c = 1; c <= 28; c++) DropdownMenuItem(value: c, child: Text('毎月$c日')),
+                      ],
+                      onChanged: (v) async {
+                        if (v == null || v == store.closingDay) return;
+                        await state.update((_) => store.closingDay = v);
+                        await state.applyPeriodSettings();
+                      },
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      store.closingDay == 0
+                          ? 'シフトは、月ごと（1日〜末日）に作ります。'
+                          : 'シフトは、締め日の翌日から、次の締め日までの期間に作ります（例：${store.closingDay + 1}日〜翌月${store.closingDay}日）。期間は、終わる月の名前で呼びます。',
+                      style: const TextStyle(fontSize: 12, color: C.muted),
+                    ),
+                  ] else if (store.periodMode == 'jun') ...[
+                    const Text('シフトは、1〜10日、11〜20日、21日〜末日の3つに分けて作ります。', style: TextStyle(fontSize: 12, color: C.muted)),
+                  ] else ...[
+                    if (_periodType(store) == 'week')
+                      DropdownButtonFormField<int>(
+                        key: ValueKey('pwd-${store.periodAnchor?.weekday}'),
+                        initialValue: store.periodAnchor?.weekday ?? 1,
+                        decoration: const InputDecoration(labelText: '週の始まりの曜日'),
+                        items: [for (var wd = 1; wd <= 7; wd++) DropdownMenuItem(value: wd, child: Text('${weekdayLabels[wd]}曜日'))],
+                        onChanged: (v) async {
+                          if (v == null) return;
+                          final t = state.clock();
+                          final today = DateTime(t.year, t.month, t.day);
+                          final a = DateTime(today.year, today.month, today.day - ((today.weekday - v) % 7));
+                          await state.update((_) => store.periodAnchor = a);
+                          await state.applyPeriodSettings();
+                          state.showPeriodStart(state.defaultStart);
+                        },
+                      )
+                    else ...[
+                      DropdownButtonFormField<int>(
+                        key: ValueKey('pdays-${store.periodDays}'),
+                        initialValue: store.periodDays,
+                        decoration: const InputDecoration(labelText: '1つの期間の日数'),
+                        items: [for (var n = 7; n <= 31; n++) DropdownMenuItem(value: n, child: Text('$n日'))],
+                        onChanged: (v) async {
+                          if (v == null || v == store.periodDays) return;
+                          await state.update((_) => store.periodDays = v);
+                          await state.applyPeriodSettings();
+                          state.showPeriodStart(state.defaultStart);
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.edit_calendar_outlined),
+                        label: Text('区切りの始まりの日：${store.periodAnchor == null ? '未設定' : '${store.periodAnchor!.year}/${store.periodAnchor!.month}/${store.periodAnchor!.day}'}'),
+                        onPressed: () async {
+                          final t = state.clock();
+                          final d = await showDatePicker(
+                            context: context,
+                            initialDate: store.periodAnchor ?? DateTime(t.year, t.month, t.day),
+                            firstDate: DateTime(t.year - 1),
+                            lastDate: DateTime(t.year + 2),
+                            helpText: 'どれかの期間の、最初の日',
+                          );
+                          if (d == null) return;
+                          await state.update((_) => store.periodAnchor = d);
+                          await state.applyPeriodSettings();
+                          state.showPeriodStart(state.defaultStart);
+                        },
+                      ),
+                    ],
+                    const SizedBox(height: 4),
+                    Text(
+                      '期間は、${store.periodDays}日ごとに区切ります（例：${_exampleRange(state, store)}）。「◀ ▶」で、期間を切り替えます。',
+                      style: const TextStyle(fontSize: 12, color: C.muted),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   DropdownButtonFormField<int?>(
+                    isExpanded: true,
                     initialValue: store.deadlineDaysBefore,
                     decoration: const InputDecoration(labelText: 'シフト希望の提出期限'),
                     items: [
                       const DropdownMenuItem<int?>(value: null, child: Text('自動で決めない')),
-                      for (var n = 0; n <= 14; n++) DropdownMenuItem<int?>(value: n, child: Text(n == 0 ? '締め日の当日' : '締め日の$n日前')),
+                      for (var n = 0; n <= 14; n++) DropdownMenuItem<int?>(value: n, child: Text(store.periodMode == 'month' ? (n == 0 ? '締め日の当日' : '締め日の$n日前') : (n == 0 ? '前の期間の最後の日' : '最後の日の$n日前'))),
                     ],
                     onChanged: (v) async {
                       if (v == store.deadlineDaysBefore) return;
@@ -92,7 +170,7 @@ class SettingsScreen extends StatelessWidget {
                     },
                   ),
                   const SizedBox(height: 4),
-                  const Text('従業員が、次の期間のシフト希望を出す期限を、今の期間の締め日の何日前にするかを決めます。期間を作るときに、自動で入ります（あとから、手で変えられます）。',
+                  const Text('従業員が、次の期間のシフト希望を出す期限を、前の期間の最後の日（月ごとは締め日）の何日前にするかを決めます。期間を作るときに、自動で入ります（あとから、手で変えられます）。',
                       style: TextStyle(fontSize: 12, color: C.muted)),
                   const SizedBox(height: 4),
                   const Text('設定を変えると、まだ希望や作成結果が入っていない期間は、作り直されます。', style: TextStyle(fontSize: 12, color: C.muted)),
@@ -217,5 +295,41 @@ class SettingsScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// 画面の「シフトの区切り方」の値。
+  String _periodType(Store st) => switch (st.periodMode) {
+        'jun' => 'jun',
+        'days' => st.periodDays == 7 ? 'week' : 'days',
+        _ => 'month',
+      };
+
+  Future<void> _setPeriodType(AppState state, Store st, String v) async {
+    final t = state.clock();
+    final today = DateTime(t.year, t.month, t.day);
+    await state.update((_) {
+      switch (v) {
+        case 'month':
+          st.periodMode = 'month';
+        case 'jun':
+          st.periodMode = 'jun';
+        case 'week':
+          st.periodMode = 'days';
+          st.periodDays = 7;
+          // 月曜はじまり（あとから、曜日を変えられる）
+          st.periodAnchor = DateTime(today.year, today.month, today.day - (today.weekday - 1));
+        default:
+          st.periodMode = 'days';
+          if (st.periodDays == 7) st.periodDays = 15;
+          st.periodAnchor = DateTime(today.year, today.month, 1);
+      }
+    });
+    await state.applyPeriodSettings();
+    state.showPeriodStart(state.defaultStart);
+  }
+
+  String _exampleRange(AppState state, Store st) {
+    final r = state.nextRangeAfter(state.todayRange);
+    return '${r.$1.month}/${r.$1.day}〜${r.$2.month}/${r.$2.day}';
   }
 }

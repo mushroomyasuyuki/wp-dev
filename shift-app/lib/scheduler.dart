@@ -83,6 +83,15 @@ class _Board {
       count[s.id] = 0;
       typeCount[s.id] = {};
     }
+    // 前後の期間の割当も、連勤・週の上限の数え方に入れる（期間の境目をまたぐ）。人数や回数には、数えない。
+    for (final o in data.periods) {
+      if (identical(o, period) || o.id == period.id) continue;
+      if (o.end.isBefore(period.start.subtract(const Duration(days: 14))) || o.start.isAfter(period.end.add(const Duration(days: 14)))) continue;
+      for (final a in o.assignments) {
+        final idx = period.dayNumberOf(o.date(a.day));
+        if (idx < 1 || idx > period.length) workDays.putIfAbsent(a.staffId, () => <int>{}).add(idx); // 期間の外の日だけ
+      }
+    }
   }
 
   final AppData data;
@@ -116,11 +125,11 @@ class _Board {
   int runIfAdded(String staffId, int day) {
     final days = workDays[staffId] ?? const <int>{};
     var before = 0;
-    for (var d = day - 1; d >= 1 && days.contains(d); d--) {
+    for (var d = day - 1; days.contains(d); d--) {
       before++;
     }
     var after = 0;
-    for (var d = day + 1; d <= period.length && days.contains(d); d++) {
+    for (var d = day + 1; days.contains(d); d++) {
       after++;
     }
     return before + 1 + after;
@@ -133,7 +142,7 @@ class _Board {
     final monday = day - (date.weekday - 1);
     var n = 1;
     for (var d = monday; d < monday + 7; d++) {
-      if (d != day && d >= 1 && d <= period.length && days.contains(d)) n++;
+      if (d != day && days.contains(d)) n++;
     }
     return n;
   }

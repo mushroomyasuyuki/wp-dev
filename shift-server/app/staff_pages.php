@@ -154,7 +154,8 @@ function renderAvailability(array $staff, array $p): string
 
     $html = '<section class="card" data-period="' . h((string) $p['ext_id']) . '" data-year="' . $year . '" data-month="' . $month . '"'
         . ($p['open_min'] !== null && $p['close_min'] !== null ? ' data-open="' . (int) $p['open_min'] . '" data-close="' . (int) $p['close_min'] . '"' : '') . '>';
-    $html .= '<h2>' . $month . '月分の希望を入力</h2>';
+    $what = ($p['label'] ?? '') !== '' ? h((string) $p['label']) : $month . '月';
+    $html .= '<h2>' . $what . '分の希望を入力</h2>';
     if ($deadline !== null) {
         $html .= '<p class="muted">締切：' . (int) substr($deadline, 5, 2) . '/' . (int) substr($deadline, 8, 2) . ' の終わりまで' . ($over ? '（締切を過ぎました）' : '') . '</p>';
     }
@@ -168,7 +169,7 @@ function renderAvailability(array $staff, array $p): string
     $html .= '<button type="button" class="btn ghost" data-action="all-ok"' . ($over ? ' disabled' : '') . '>全部 ○</button>';
     $html .= '<button type="button" class="btn ghost" data-action="weekend-ng"' . ($over ? ' disabled' : '') . '>土日だけ ×</button>';
     $html .= '</div>';
-    $html .= '<div class="cal" role="group" aria-label="' . $month . '月のカレンダー">' . weekHeader() . '<div class="week-grid">';
+    $html .= '<div class="cal" role="group" aria-label="' . $what . 'のカレンダー">' . weekHeader() . '<div class="week-grid">';
     foreach (periodCells($p) as $d) {
         if ($d === null) {
             $html .= '<div class="cell blank"></div>';
@@ -209,6 +210,8 @@ function renderSchedule(array $staff, array $p, ?int $prevId = null, ?int $nextI
     $year = (int) $p['year'];
     $month = (int) $p['month'];
     $days = decodeDays((string) $p['days_json']);
+    $what = ($p['label'] ?? '') !== '' ? h((string) $p['label']) : $month . '月';
+    $unit = ($p['label'] ?? '') !== '' ? '期間' : '月';
     $snap = json_decode((string) ($p['schedule_json'] ?? ''), true);
     if (!is_array($snap)) {
         return '';
@@ -223,16 +226,16 @@ function renderSchedule(array $staff, array $p, ?int $prevId = null, ?int $nextI
             $mine[(int) $a['day']][] = $a;
         }
     }
-    $html = '<section class="card" id="schedule"><h2>' . $month . '月のシフト（確定）</h2>';
+    $html = '<section class="card" id="schedule"><h2>' . $what . 'のシフト（確定）</h2>';
     if ($prevId !== null || $nextId !== null) {
         $html .= '<div class="att-nav">'
-            . ($prevId !== null ? '<a class="btn" href="?sp=' . $prevId . '#schedule" aria-label="前の月のシフト">◀ 前の月</a>' : '<span></span>')
+            . ($prevId !== null ? '<a class="btn" href="?sp=' . $prevId . '#schedule" aria-label="前の' . $unit . 'のシフト">◀ 前の' . $unit . '</a>' : '<span></span>')
             . '<span class="muted small">過去のシフトを見る</span>'
-            . ($nextId !== null ? '<a class="btn" href="?sp=' . $nextId . '#schedule" aria-label="次の月のシフト">次の月 ▶</a>' : '<span></span>')
+            . ($nextId !== null ? '<a class="btn" href="?sp=' . $nextId . '#schedule" aria-label="次の' . $unit . 'のシフト">次の' . $unit . ' ▶</a>' : '<span></span>')
             . '</div>';
     }
     $html .= '<p class="stat"><b>' . count($mine) . '日</b> 出勤</p>';
-    $html .= '<div class="cal" role="group" aria-label="' . $month . '月の自分のシフト">' . weekHeader() . '<div class="week-grid">';
+    $html .= '<div class="cal" role="group" aria-label="' . $what . 'の自分のシフト">' . weekHeader() . '<div class="week-grid">';
     foreach (periodCells($p) as $d) {
         if ($d === null) {
             $html .= '<div class="cell blank"></div>';
@@ -339,9 +342,9 @@ function handleStaffPage(string $token): never
         notFoundPage();
     }
     $pdo = db();
-    $coll = $pdo->prepare("SELECT * FROM periods WHERE store_id = ? AND status = 'collecting' ORDER BY year, month LIMIT 3");
+    $coll = $pdo->prepare("SELECT * FROM periods WHERE store_id = ? AND status = 'collecting' ORDER BY year, month, start_date, id LIMIT 6");
     $coll->execute([$staff['store_id']]);
-    $pub = $pdo->prepare("SELECT * FROM periods WHERE store_id = ? AND status = 'published' ORDER BY year DESC, month DESC, id DESC LIMIT 36");
+    $pub = $pdo->prepare("SELECT * FROM periods WHERE store_id = ? AND status = 'published' ORDER BY year DESC, month DESC, start_date DESC, id DESC LIMIT 60");
     $pub->execute([$staff['store_id']]);
 
     $body = '<main class="wrap"><header><p class="muted">' . h((string) $staff['store_name']) . '</p><h1>' . h((string) $staff['name']) . 'さんのページ</h1></header>';

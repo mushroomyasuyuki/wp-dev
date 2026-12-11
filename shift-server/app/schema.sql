@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS periods (
   end_date        DATE         NULL,              -- 月をまたぐ期間の、最後の日
   status          ENUM('collecting','draft','published') NOT NULL,
   deadline        DATE         NULL,              -- この日の終わりまで希望を出せる（日本時間）
+  label           VARCHAR(30)  NULL,              -- 月ごと以外の期間の呼び名（「1/4〜1/10」）。NULL なら「○月」
   open_min        SMALLINT UNSIGNED NULL,         -- お店の営業時間（希望の時間を選ぶ範囲）
   close_min       SMALLINT UNSIGNED NULL,
   days_json       MEDIUMTEXT   NOT NULL,          -- 日ごとの休業・祝日名（アプリが決めた内容）

@@ -112,6 +112,8 @@ void main() {
     // 「祝日は休む」と、休日出勤の扱いを切り替えても、エラーにならない。
     final listFinder = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(find.text('祝日は休む'), 200, scrollable: listFinder);
+    await tester.ensureVisible(find.text('祝日は休む'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('祝日は休む'));
     await tester.pumpAndSettle();
     expect(state.data.store!.closedOnHolidays, isTrue);

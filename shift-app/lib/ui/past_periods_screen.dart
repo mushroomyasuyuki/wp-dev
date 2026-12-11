@@ -11,7 +11,7 @@ class PastPeriodsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final past = [for (final p in state.data.periods) if (state.isPastPeriod(p) && (p.status != PeriodStatus.collecting || p.assignments.isNotEmpty)) p]
-      ..sort((a, b) => (b.year * 100 + b.month).compareTo(a.year * 100 + a.month));
+      ..sort((a, b) => b.start.compareTo(a.start));
     return Scaffold(
       appBar: AppBar(title: const Text('過去のシフト')),
       body: SafeArea(
@@ -34,7 +34,7 @@ class PastPeriodsScreen extends StatelessWidget {
                             subtitle: Text(p.status == PeriodStatus.published ? '確定済み' : '下書き'),
                             trailing: const Icon(Icons.chevron_right, color: C.muted),
                             onTap: () {
-                              state.showLabel(p.year, p.month);
+                              state.showPeriodStart(p.start);
                               Navigator.of(context).popUntil((r) => r.isFirst);
                             },
                           ),

@@ -243,6 +243,7 @@ class ServerClient {
     required List<({int day, bool closed, String? holiday})> days,
     String? startDate, // 月をまたぐ期間（締め日が末日でないお店）の、最初の日と最後の日
     String? endDate,
+    String? label, // 月ごと以外の期間の呼び名（「1/4〜1/10」）
     int? openMin, // お店の営業時間（スタッフが、出られる時間を選ぶ範囲）
     int? closeMin,
   }) async {
@@ -254,6 +255,7 @@ class ServerClient {
       'status': status,
       'deadline': deadline,
       'allowViewAll': allowViewAll,
+      'label': ?label,
       'openMin': ?openMin,
       'closeMin': ?closeMin,
       'days': [for (final d in days) {'d': d.day, 'closed': d.closed, 'holiday': d.holiday}],

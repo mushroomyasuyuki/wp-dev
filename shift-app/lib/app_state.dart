@@ -102,55 +102,57 @@ class AppState extends ChangeNotifier {
     sync.scheduleAutoPush();
   }
 
-  /// 画面に出している月（年, 月）。なければ、いつもの「次に作る月」。アプリを開き直すと、戻る。
-  (int, int)? viewLabel;
+  /// 画面に出している期間の、最初の日。なければ、いつもの「次に作る期間」。アプリを開き直すと、戻る。
+  DateTime? viewStart;
 
-  /// 今日を含む期間の、終わる月。
-  (int, int) get todayLabel => periodLabelOf(data.store?.closingDay ?? 0, clock());
+  static DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
 
-  /// いつもの「次に作る月」。
-  (int, int) get defaultLabel {
-    final (y, m) = todayLabel;
-    final n = DateTime(y, m + 1, 1);
-    return (n.year, n.month);
-  }
+  /// 今日を含む期間。
+  (DateTime, DateTime) get todayRange => rangeContaining(data.store, clock());
 
-  /// いま画面に出している月。
-  (int, int) get shownLabel => viewLabel ?? defaultLabel;
+  /// 期間の、次の期間（終わりの翌日から始まる期間）。
+  (DateTime, DateTime) nextRangeAfter((DateTime, DateTime) r) => rangeContaining(data.store, DateTime(r.$2.year, r.$2.month, r.$2.day + 1));
 
-  /// 切り替えられる月（古い順）：作ったシフトが残る過去の月・今の期間・3か月先まで。
-  List<(int, int)> navLabels() {
-    final (cy, cm) = todayLabel;
-    final set = <int>{};
-    for (var i = 0; i <= 3; i++) {
-      final d = DateTime(cy, cm + i, 1);
-      set.add(d.year * 100 + d.month);
+  /// いつもの「次に作る期間」の、最初の日。
+  DateTime get defaultStart => nextRangeAfter(todayRange).$1;
+
+  /// いま画面に出している期間の、最初の日。
+  DateTime get shownStart => viewStart ?? defaultStart;
+
+  /// 切り替えられる期間の、最初の日（古い順）：作ったシフトが残る過去の期間・今の期間・約3か月先まで。
+  List<DateTime> navStarts() {
+    final set = <DateTime>{};
+    final t = _day(clock());
+    final limit = DateTime(t.year, t.month, t.day + 92);
+    var r = todayRange;
+    while (!r.$1.isAfter(limit)) {
+      set.add(r.$1);
+      r = nextRangeAfter(r);
     }
     for (final p in data.periods) {
-      final past = p.year * 100 + p.month < cy * 100 + cm;
-      if (past && (p.status != PeriodStatus.collecting || p.assignments.isNotEmpty)) set.add(p.year * 100 + p.month);
+      if (isPastPeriod(p) && (p.status != PeriodStatus.collecting || p.assignments.isNotEmpty)) set.add(_day(p.start));
     }
-    final l = set.toList()..sort();
-    return [for (final k in l) (k ~/ 100, k % 100)];
+    return set.toList()..sort();
   }
 
   bool canMoveView(int delta) {
-    final l = navLabels();
-    final i = l.indexOf(shownLabel);
+    final l = navStarts();
+    final i = l.indexOf(shownStart);
     if (i < 0) return false;
     return i + delta >= 0 && i + delta < l.length;
   }
 
   void moveView(int delta) {
     if (!canMoveView(delta)) return;
-    final l = navLabels();
-    final t = l[l.indexOf(shownLabel) + delta];
-    viewLabel = t == defaultLabel ? null : t;
+    final l = navStarts();
+    final t = l[l.indexOf(shownStart) + delta];
+    viewStart = t == defaultStart ? null : t;
     notifyListeners();
   }
 
-  void showLabel(int year, int month) {
-    viewLabel = (year, month) == defaultLabel ? null : (year, month);
+  void showPeriodStart(DateTime start) {
+    final t = _day(start);
+    viewStart = t == defaultStart ? null : t;
     notifyListeners();
   }
 
@@ -160,22 +162,30 @@ class AppState extends ChangeNotifier {
     return p.end.isBefore(DateTime(t.year, t.month, t.day));
   }
 
-  /// 画面に出している月の期間を取得（なければ作る）。
-  /// 何も選んでいなければ、今の期間の次の期間（例：20日締めで 12/7 なら、12/21〜1/20）。
+  /// 画面に出している期間を取得（なければ作る）。
+  /// 何も選んでいなければ、今の期間の次の期間（例：20日締めで 12/7 なら、12/21〜1/20。1週間なら、来週）。
   Period currentPeriod() {
     final now = clock();
     final closing = data.store?.closingDay ?? 0;
-    final (vy, vm) = shownLabel;
-    final nextLabel = DateTime(vy, vm, 1);
+    final s0 = shownStart;
     for (final p in data.periods) {
-      if (p.year == nextLabel.year && p.month == nextLabel.month) return p;
+      if (_day(p.start) == s0) return p;
     }
-    final p = Period(id: data.newId('p'), year: nextLabel.year, month: nextLabel.month, closingDay: closing);
-    // 提出期限を、今の期間の締め日の◯日前に、自動で入れる（もう過ぎていれば入れない）。
+    final (rs, re) = rangeContaining(data.store, s0);
+    final custom = (data.store?.periodMode ?? 'month') != 'month';
+    if (!custom) {
+      // 月ごとの期間は、年・月で見つける（締め日を変えても、作成済みの期間は、そのまま使う）
+      for (final p in data.periods) {
+        if (!p.isCustom && p.year == re.year && p.month == re.month) return p;
+      }
+    }
+    final p = custom
+        ? Period(id: data.newId('p'), year: re.year, month: re.month, startDate: rs, endDate: re, closingDay: closing)
+        : Period(id: data.newId('p'), year: re.year, month: re.month, closingDay: closing);
+    // 提出期限を、前の期間の終わりの◯日前に、自動で入れる（もう過ぎていれば入れない）。
     final before = data.store?.deadlineDaysBefore;
     if (before != null) {
-      final prev = DateTime(nextLabel.year, nextLabel.month - 1, 1);
-      final curEnd = periodRange(closing, prev.year, prev.month).$2;
+      final curEnd = DateTime(rs.year, rs.month, rs.day - 1);
       final dl = DateTime(curEnd.year, curEnd.month, curEnd.day - before);
       final today = DateTime(now.year, now.month, now.day);
       if (!dl.isBefore(today)) {

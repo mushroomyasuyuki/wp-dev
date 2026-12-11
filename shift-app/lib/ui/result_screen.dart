@@ -103,7 +103,7 @@ class _ResultScreenState extends State<ResultScreen> {
   Future<void> _shareCsv(AppData d, Period p) async {
     await cleanupExportFiles();
     final dir = await getTemporaryDirectory();
-    final name = 'shift_${p.year}${p.month.toString().padLeft(2, '0')}_${safeFileName(d.store!.name)}.csv';
+    final name = 'shift_${p.fileKey}_${safeFileName(d.store!.name)}.csv';
     final file = File('${dir.path}/$name');
     await file.writeAsString(buildCsv(d, p), flush: true);
     await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'text/csv')], subject: '${p.label}のシフト'));

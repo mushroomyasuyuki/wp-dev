@@ -281,7 +281,7 @@ check('つながるたびに、最終接続日が新しくなる', strtotime((st
 
 echo "== 打刻の即時反映 ==\n";
 $pg = http('GET', '/s/' . $tx['x1'])['body'];
-check('CSS の URL にバージョンが付く', str_contains($pg, '/style.css?v=0.6.0'));
+check('CSS の URL にバージョンが付く', str_contains($pg, '/style.css?v=0.7.0'));
 echo "== 確定シフトを上に・タイムカード（GPS・QRコード） ==\n";
 $page = http('GET', '/s/' . $tx['x1'])['body'];
 check('確定したシフトが、希望の入力より上に出る', ($a = strpos($page, '月のシフト（確定）')) !== false && ($b = strpos($page, '月分の希望を入力')) !== false && $a < $b);
@@ -383,6 +383,18 @@ cli('cleanup');
 check('1年たった実績は、cleanup で消える', (int) $pdo->query('SELECT COUNT(*) FROM attendance')->fetchColumn() === 0);
 http('PUT', '/api/v1/attendance', ['month' => $mo, 'records' => [$recs[0]]], $auth($newA));
 check('実績をすべて消せる', http('DELETE', '/api/v1/attendance', null, $auth($newA))['status'] === 200 && (int) $pdo->query('SELECT COUNT(*) FROM attendance')->fetchColumn() === 0);
+
+echo "== 1週間などの期間（label） ==\n";
+$week = ['year' => 2027, 'month' => 1, 'startDate' => '2027-01-04', 'endDate' => '2027-01-10', 'label' => '1/4〜1/10', 'status' => 'collecting', 'deadline' => '2999-12-31', 'allowViewAll' => true,
+    'days' => array_map(fn ($d) => ['d' => $d, 'closed' => false, 'holiday' => null], range(1, 7))];
+check('7日の期間を登録できる', http('PUT', '/api/v1/periods/pw', $week, $auth($newA))['status'] === 200);
+check('label が保存される', $pdo->query("SELECT label FROM periods WHERE ext_id='pw'")->fetchColumn() === '1/4〜1/10');
+$r = http('GET', '/s/' . $tx['x1']);
+check('スタッフのページに、期間の名前が出る', str_contains($r['body'], '1/4〜1/10分の希望を入力'), '');
+check('月ごとの期間には label がつかない', $pdo->query("SELECT label FROM periods WHERE ext_id='px'")->fetchColumn() === null);
+check('長すぎる label は切り詰める', http('PUT', '/api/v1/periods/pw', ['label' => str_repeat('あ', 80)] + $week, $auth($newA))['status'] === 200 && mb_strlen((string) $pdo->query("SELECT label FROM periods WHERE ext_id='pw'")->fetchColumn()) <= 30);
+check('label に HTML を入れても、そのまま出ない', http('PUT', '/api/v1/periods/pw', ['label' => '<b>x</b>'] + $week, $auth($newA))['status'] === 200 && !str_contains(http('GET', '/s/' . $tx['x1'])['body'], '<b>x</b>'));
+$pdo->exec("DELETE FROM periods WHERE ext_id='pw'");
 
 echo "== お店の名前の変更 ==\n";
 $r = http('PUT', '/api/v1/store', ['name' => '名前を変えた店'], $auth($newA));

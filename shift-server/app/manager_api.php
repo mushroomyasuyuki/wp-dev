@@ -350,18 +350,20 @@ function handleManager(string $method, string $path): never
             $deadline = $dt->format('Y-m-d');
         }
         $allowAll = !empty($b['allowViewAll']) ? 1 : 0;
+        $label = cleanString($b['label'] ?? '', 30);
+        $label = $label === '' ? null : $label;
         $openMin = isset($b['openMin']) && is_int($b['openMin']) && $b['openMin'] >= 0 && $b['openMin'] < 1440 ? $b['openMin'] : null;
         $closeMin = isset($b['closeMin']) && is_int($b['closeMin']) && $b['closeMin'] > 0 && $b['closeMin'] <= 2880 ? $b['closeMin'] : null;
         if ($openMin === null || $closeMin === null || $closeMin <= $openMin) {
             $openMin = null;
             $closeMin = null;
         }
-        db()->prepare('INSERT INTO periods (store_id, ext_id, year, month, start_date, end_date, status, deadline, days_json, allow_view_all, open_min, close_min, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        db()->prepare('INSERT INTO periods (store_id, ext_id, year, month, start_date, end_date, status, deadline, days_json, allow_view_all, label, open_min, close_min, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                        ON DUPLICATE KEY UPDATE year = VALUES(year), month = VALUES(month), start_date = VALUES(start_date), end_date = VALUES(end_date),
                          status = VALUES(status), deadline = VALUES(deadline),
-                         days_json = VALUES(days_json), allow_view_all = VALUES(allow_view_all), open_min = VALUES(open_min), close_min = VALUES(close_min), updated_at = VALUES(updated_at)')
-            ->execute([$sid, $m[1], $year, $month, $startDate, $endDate, $status, $deadline, json_encode(array_values($days), JSON_UNESCAPED_UNICODE), $allowAll, $openMin, $closeMin, nowSql()]);
+                         days_json = VALUES(days_json), allow_view_all = VALUES(allow_view_all), label = VALUES(label), open_min = VALUES(open_min), close_min = VALUES(close_min), updated_at = VALUES(updated_at)')
+            ->execute([$sid, $m[1], $year, $month, $startDate, $endDate, $status, $deadline, json_encode(array_values($days), JSON_UNESCAPED_UNICODE), $allowAll, $label, $openMin, $closeMin, nowSql()]);
         if ($status !== 'published') {
             db()->prepare('UPDATE periods SET schedule_json = NULL, published_at = NULL WHERE store_id = ? AND ext_id = ?')->execute([$sid, $m[1]]);
         }

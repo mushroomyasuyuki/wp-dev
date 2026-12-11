@@ -244,6 +244,29 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
       expect(p.availability[yasu.id]!.length, 3);
     });
 
+    test('1週間・15日ごとの期間でも、スタッフのページ・提出・取り込みが動く（期間の名前が出る）', () async {
+      final st = await newApp();
+      st.data.store!
+        ..periodMode = 'days'
+        ..periodDays = 7
+        ..periodAnchor = DateTime(2026, 12, 7); // 月曜はじまり
+      final sync = syncOf(st);
+      await sync.connect(server.baseUrl, key);
+      await sync.syncStaff();
+      final p = st.currentPeriod(); // 12/2 の次の週：12/7〜12/13
+      expect((p.length, p.label), (7, '12/7〜12/13'));
+      await sync.syncPeriod(p);
+      final yasu = st.data.staff.first;
+      final tok = st.data.staffTokens[yasu.id]!;
+      expect(await server.getPage(tok), contains('12/7〜12/13分の希望を入力'));
+      final r = await server.submitAsStaff(tok, p.id, {'1': 1, '2': 2, '7': 1});
+      expect(r['ok'], isTrue, reason: '$r');
+      expect(await sync.pullAvailability(p), 1);
+      expect(p.availability[yasu.id]!.length, 3);
+      // 8日目はこの期間にない
+      final bad = await server.submitAsStaff(tok, p.id, {'8': 1});
+      expect(bad['ok'], isNot(true));
+    });
     test('自動の連携（register）：複数組織モードでないサーバーは、日本語で断る。接続が消えていたら、お知らせが出る', () async {
       final st = await newApp();
       final sync = syncOf(st);

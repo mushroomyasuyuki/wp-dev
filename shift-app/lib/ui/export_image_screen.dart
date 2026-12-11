@@ -38,7 +38,7 @@ class _ExportImageScreenState extends State<ExportImageScreen> {
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
       await cleanupExportFiles();
       final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/shift_${p.year}${p.month.toString().padLeft(2, '0')}_${safeFileName(d.store!.name)}.png');
+      final file = File('${dir.path}/shift_${p.fileKey}_${safeFileName(d.store!.name)}.png');
       await file.writeAsBytes(bytes!.buffer.asUint8List(), flush: true);
       await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'image/png')], subject: '${p.label}のシフト'));
     } finally {

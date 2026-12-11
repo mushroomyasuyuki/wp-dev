@@ -101,6 +101,7 @@ switch ($cmd) {
                   ['stores', 'qr_hash', 'ALTER TABLE stores ADD COLUMN qr_hash CHAR(64) NULL'],
                   ['periods', 'start_date', 'ALTER TABLE periods ADD COLUMN start_date DATE NULL AFTER month'],
                   ['periods', 'end_date', 'ALTER TABLE periods ADD COLUMN end_date DATE NULL AFTER start_date'],
+                  ['periods', 'label', 'ALTER TABLE periods ADD COLUMN label VARCHAR(30) NULL'],
                   ['periods', 'open_min', 'ALTER TABLE periods ADD COLUMN open_min SMALLINT UNSIGNED NULL'],
                   ['periods', 'close_min', 'ALTER TABLE periods ADD COLUMN close_min SMALLINT UNSIGNED NULL'],
                   ['availability', 'from_min', 'ALTER TABLE availability ADD COLUMN from_min SMALLINT UNSIGNED NULL'],
