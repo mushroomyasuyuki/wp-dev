@@ -204,6 +204,9 @@ function isValidExtId(mixed $v): bool
 }
 
 /** CSS・JS の置き場所（URLの先頭）。単体のPHPは /assets、WordPress では、プラグインのフォルダのURL。 */
+/** CSS の URL に付ける。サーバーを更新したら、スマホに残った古い CSS を、すぐ使わなくする */
+const SERVER_VERSION = '0.5.2';
+
 function assetBase(): string
 {
     return rtrim((string) Config::get('asset_base', '/assets'), '/');

@@ -264,6 +264,9 @@ $pdo->exec("UPDATE stores SET last_seen_at = DATE_SUB(NOW(), INTERVAL 5 DAY) WHE
 http('POST', '/api/v1/connect', null, $auth($newA));
 check('つながるたびに、最終接続日が新しくなる', strtotime((string) $pdo->query("SELECT last_seen_at FROM stores WHERE name = 'A店'")->fetchColumn()) > time() - 3600);
 
+echo "== 打刻の即時反映 ==\n";
+$pg = http('GET', '/s/' . $tx['x1'])['body'];
+check('CSS の URL にバージョンが付く', str_contains($pg, '/style.css?v=0.5.2'));
 echo "== 確定シフトを上に・タイムカード（GPS・QRコード） ==\n";
 $page = http('GET', '/s/' . $tx['x1'])['body'];
 check('確定したシフトが、希望の入力より上に出る', ($a = strpos($page, '月のシフト（確定）')) !== false && ($b = strpos($page, '月分の希望を入力')) !== false && $a < $b);
@@ -285,6 +288,8 @@ check('出勤中に、もう一度出勤は 409', $pun($tx['x1'], $gpsBody())['s
 check('打刻の状態：出勤中', (http('GET', '/s/' . $tx['x1'] . '/punch')['json']['working'] ?? false) === true);
 check('退勤できる', $pun($tx['x1'], $gpsBody(['kind' => 'out']))['status'] === 200);
 check('退勤中に、もう一度退勤は 409', $pun($tx['x1'], $gpsBody(['kind' => 'out']))['status'] === 409);
+$pg = http('GET', '/s/' . $tx['x1'])['body'];
+check('取り込み前でも、押した打刻が、勤怠の実績にすぐ出る（確認待ち）', str_contains($pg, 'id="attendance"') && str_contains($pg, '店長の確認待ち'));
 check('位置は、データベースに保存されない', (int) $pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'punches' AND COLUMN_NAME IN ('lat','lng','latitude','longitude','accuracy')")->fetchColumn() === 0);
 $r = http('GET', '/api/v1/punches', null, $auth($newA));
 check('店長が、打刻を取り込める（出勤・退勤の2件、日本時間つき）', count($r['json']['punches'] ?? []) === 2 && ($r['json']['punches'][0]['kind'] ?? '') === 'in' && ($r['json']['punches'][1]['kind'] ?? '') === 'out' && str_contains($r['json']['punches'][0]['at'], '+09:00') && ($r['json']['punches'][0]['staff'] ?? '') === 'x1', $r['body']);
@@ -297,6 +302,7 @@ $ids = array_column($r['json']['punches'], 'id');
 http('POST', '/api/v1/punches/ack', ['ids' => $ids], $auth($keyX));
 check('ほかのお店が、取り込み済みにはできない', count(http('GET', '/api/v1/punches', null, $auth($newA))['json']['punches'] ?? []) === 2);
 check('取り込み済みにできる', http('POST', '/api/v1/punches/ack', ['ids' => $ids], $auth($newA))['status'] === 200 && count(http('GET', '/api/v1/punches', null, $auth($newA))['json']['punches'] ?? [1]) === 0);
+check('取り込み済みになると、確認待ちの表示は消える', !str_contains(http('GET', '/s/' . $tx['x1'])['body'], '店長の確認待ち'));
 check('不正な指定は 400', http('POST', '/api/v1/punches/ack', ['ids' => 'x'], $auth($newA))['status'] === 400);
 $pdo->exec("UPDATE punches SET pulled_at = DATE_SUB(NOW(), INTERVAL 4 DAY)");
 cli('cleanup');
@@ -335,7 +341,7 @@ check('QRをやめると、使えない', http('GET', '/q/' . $r2['json']['token
 echo "== 勤怠の実績（スタッフが自分のページで見る） ==\n";
 $mo = (new DateTimeImmutable("now", new DateTimeZone("Asia/Tokyo")))->format('Y-m');
 $mo1 = (new DateTimeImmutable("now", new DateTimeZone("Asia/Tokyo")))->modify('first day of this month')->modify('-1 month')->format('Y-m');
-check('実績を送る前は、ページに出ない', !str_contains(http('GET', '/s/' . $tx['x1'])['body'], 'id="attendance"'));
+check('実績を送る前は、ページに出ない', !str_contains(http('GET', '/s/' . $tx['x2'])['body'], 'id="attendance"'));
 $recs = [
     ['id' => 'r1', 'staff' => 'x1', 'in' => "$mo-03 09:02", 'out' => "$mo-03 18:00", 'workMin' => 478, 'state' => 'ok'],
     ['id' => 'r2', 'staff' => 'x1', 'in' => "$mo-04 09:00", 'out' => null, 'workMin' => 0, 'state' => 'forgot'],

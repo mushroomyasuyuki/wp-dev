@@ -32,6 +32,7 @@ class AppState extends ChangeNotifier {
     }
     serverKey = key;
     notifyListeners();
+    sync.startPunchPolling(); // つながっていれば、打刻を定期的に取り込む（つながっていなければ、止まる）
   }
 
   /// いまの場所を取る（お店の場所を決めるとき）。テストで差し替えられるようにしている。
@@ -65,6 +66,7 @@ class AppState extends ChangeNotifier {
     loaded = true;
     notifyListeners();
     sync.touch().then((_) => notifyListeners()); // つながっていれば、最後の接続日を新しくする
+    sync.startPunchPolling();
   }
 
   @override

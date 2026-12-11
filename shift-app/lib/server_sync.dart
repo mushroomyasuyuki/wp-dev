@@ -371,7 +371,31 @@ class ServerSync {
     _timer = Timer(const Duration(seconds: 60), () => autoPush());
   }
 
-  void dispose() => _timer?.cancel();
+  void dispose() {
+    _timer?.cancel();
+    _pollTimer?.cancel();
+  }
+
+  Timer? _pollTimer;
+
+  /// アプリを開いている間、1分ごとに、スタッフのページで押された打刻を取り込む。
+  /// 取り込むと、実績が自動で送り直され、スタッフのページが「確認済み」になる。つながっていなければ、何もしない。
+  void startPunchPolling({Duration every = const Duration(minutes: 1)}) {
+    _pollTimer?.cancel();
+    if (!autoPushEnabled || !connected) {
+      _pollTimer = null;
+      return;
+    }
+    Future<void> tick() async {
+      if (!connected) return;
+      try {
+        await pullPunches();
+      } catch (_) {}
+    }
+
+    tick();
+    _pollTimer = Timer.periodic(every, (_) => tick());
+  }
 
   /// スタッフがサーバーで出した希望を、取り込む。取り込んだ人数を返す。
   /// その人の希望は、サーバーの内容に置き換わる。

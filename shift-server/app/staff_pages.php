@@ -51,7 +51,7 @@ function pageShell(string $title, string $body, string $storeName = ''): string
         . '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
         . '<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">'
         . '<title>' . h($title) . '</title>'
-        . '<link rel="stylesheet" href="' . h(assetBase()) . '/style.css"></head><body>' . $body
+        . '<link rel="stylesheet" href="' . h(assetBase()) . '/style.css?v=' . h(SERVER_VERSION) . '"></head><body>' . $body
         . '<script src="' . h(assetBase()) . '/staff.js" defer></script></body></html>';
 }
 
@@ -487,7 +487,10 @@ function renderAttendance(array $staff): string
 {
     $any = db()->prepare('SELECT 1 FROM attendance a JOIN staff s ON s.id = a.staff_id WHERE s.store_id = ? LIMIT 1');
     $any->execute([(int) $staff['store_id']]);
-    if (!$any->fetchColumn()) {
+    $pq = db()->prepare('SELECT kind, at FROM punches WHERE staff_id = ? AND pulled_at IS NULL ORDER BY id');
+    $pq->execute([(int) $staff['id']]);
+    $pending = $pq->fetchAll();
+    if (!$any->fetchColumn() && !$pending) {
         return '';
     }
     $cur = now()->format('Y-m');
@@ -500,6 +503,27 @@ function renderAttendance(array $staff): string
     $q = db()->prepare('SELECT work_date, in_at, out_at, work_min, state FROM attendance WHERE staff_id = ? AND work_date >= ? AND work_date <= LAST_DAY(?) ORDER BY in_at');
     $q->execute([(int) $staff['id'], $first, $first]);
     $rows = $q->fetchAll();
+    // 店長のアプリが、まだ取り込んでいない打刻は、すぐに見えるように、ここで混ぜる（時間の計算は、取り込んだあと）
+    if ($m === $cur) {
+        foreach ($pending as $pu) {
+            $at = (string) $pu['at'];
+            if (substr($at, 0, 7) !== $cur) {
+                continue;
+            }
+            if ($pu['kind'] === 'in') {
+                $rows[] = ['work_date' => substr($at, 0, 10), 'in_at' => $at, 'out_at' => null, 'work_min' => 0, 'state' => 'working', 'pending' => true];
+            } else {
+                for ($i = count($rows) - 1; $i >= 0; $i--) {
+                    if ($rows[$i]['out_at'] === null && $rows[$i]['state'] === 'working') {
+                        $rows[$i]['out_at'] = $at;
+                        $rows[$i]['state'] = 'pending-out';
+                        $rows[$i]['pending'] = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
     $prev = (new \DateTimeImmutable($first))->modify('-1 month')->format('Y-m');
     $next = (new \DateTimeImmutable($first))->modify('+1 month')->format('Y-m');
     $label = (int) substr($m, 0, 4) . '年' . (int) substr($m, 5, 2) . '月';
@@ -525,6 +549,9 @@ function renderAttendance(array $staff): string
         $day = (int) $d->format('n') . '/' . (int) $d->format('j') . '（' . WEEK_LABELS[(int) $d->format('w')] . '）';
         if ($r['state'] === 'forgot') {
             $mid = h($in) . '〜 <span class="att-warn">退勤の打刻忘れ</span>';
+            $work = '－';
+        } elseif ($r['state'] === 'pending-out') {
+            $mid = h($in) . '〜' . h($out) . ' <span class="muted">（店長の確認待ち）</span>';
             $work = '－';
         } elseif ($r['state'] === 'working') {
             $mid = h($in) . '〜 <span class="muted">出勤中</span>';
