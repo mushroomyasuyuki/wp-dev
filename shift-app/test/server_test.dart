@@ -5,7 +5,6 @@ import 'package:shift_app/app_state.dart';
 import 'package:shift_app/models.dart';
 import 'package:shift_app/scheduler.dart';
 import 'package:shift_app/server_client.dart';
-import 'package:shift_app/sample_data.dart';
 import 'package:shift_app/server_sync.dart';
 import 'package:shift_app/templates.dart';
 
@@ -386,7 +385,7 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
       expect(notices.last, contains('店長が入れた内容は、置き換わりました'));
     });
 
-    test('見本の過去シフト：サーバーにも送られ、スタッフのページで過去の月へ移れる。消すとサーバーからも消える', () async {
+    test('以前の版の見本が残っていたら、起動時に消える（サーバーの分も）。本物は残る', () async {
       final st = await newApp();
       final today = DateTime.now();
       st.clock = () => today;
@@ -394,26 +393,28 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
       await sync.connect(server.baseUrl, key);
       await sync.syncStaff();
       final tok = st.data.staffTokens[st.data.staff.first.id]!;
-      var n = 0;
-      await st.update((d) => n = addSampleData(d, today));
-      expect(n, 3);
-      expect(st.data.periods.where(isSamplePeriod).length, 3);
-      expect(st.data.records.where(isSampleRecord), isNotEmpty);
-      await sync.autoPush(); // 確定済みで、まだ送っていない月も、送る
-      final page = await server.getPage(tok);
-      expect(page, contains('のシフト（確定）'));
-      expect(page, contains('?sp='), reason: '過去の月へ移れる');
-      // もう一度入れても、重ならない
-      await st.update((d) => n = addSampleData(d, today));
-      expect(n, 0);
-      // 消す
-      late List<String> ids;
-      await st.update((d) => ids = removeSampleData(d));
-      await sync.removePeriods(ids);
-      expect(st.data.periods.where(isSamplePeriod), isEmpty);
-      expect(st.data.records.where(isSampleRecord), isEmpty);
-      final after = await server.getPage(tok);
-      expect(after, isNot(contains('?sp=')));
+      final s0 = st.data.staff.first;
+      final t0 = st.data.shiftTypes.first;
+      // 以前の版が作った見本（と、本物の過去のシフト）
+      final (cy, cm) = periodLabelOf(0, today);
+      final fake = Period(id: 'psample_x', year: DateTime(cy, cm - 1).year, month: DateTime(cy, cm - 1).month)..status = PeriodStatus.published;
+      fake.assignments = [Assignment(day: 3, shiftTypeId: t0.id, staffId: s0.id)];
+      final real = Period(id: 'preal', year: DateTime(cy, cm - 2).year, month: DateTime(cy, cm - 2).month)..status = PeriodStatus.published;
+      real.assignments = [Assignment(day: 3, shiftTypeId: t0.id, staffId: s0.id)];
+      st.data.periods.addAll([fake, real]);
+      st.data.records.addAll([
+        TimeRecord(id: 'rsample_a', staffId: s0.id, inAt: DateTime(2026, 1, 1, 9), outAt: DateTime(2026, 1, 1, 15)),
+        TimeRecord(id: 'rreal', staffId: s0.id, inAt: DateTime(2026, 1, 2, 9), outAt: DateTime(2026, 1, 2, 15)),
+      ]);
+      await sync.autoPush();
+      expect(await server.getPage(tok), contains('?sp='), reason: '見本と本物の2か月分が、サーバーにある');
+      await st.cleanupSamples(via: sync);
+      expect(st.data.periods.map((p) => p.id), ['preal']);
+      expect(st.data.records.map((r) => r.id), ['rreal']);
+      expect(await server.getPage(tok), isNot(contains('?sp=')), reason: 'サーバーには、本物の1か月分だけ');
+      // 見本がなければ、何も起きない
+      await st.cleanupSamples();
+      expect(st.data.periods.length, 1);
     });
 
     test('勤怠の実績：自動で送られ、スタッフは自分の分だけ、月を動かして見られる。オフにすると消える', () async {

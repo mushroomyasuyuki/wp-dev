@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
 import 'server_client.dart';
+import 'sample_data.dart';
 import 'server_sync.dart';
 
 class AppState extends ChangeNotifier {
@@ -67,6 +68,19 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     sync.touch().then((_) => notifyListeners()); // つながっていれば、最後の接続日を新しくする
     sync.startPunchPolling();
+    cleanupSamples();
+  }
+
+  /// 以前の版の「見本の過去シフト」が残っていれば、消す（サーバーの分も）。なければ、何もしない。
+  Future<void> cleanupSamples({ServerSync? via}) async {
+    if (!data.periods.any(isSamplePeriod) && !data.records.any(isSampleRecord)) return;
+    late List<String> ids;
+    await update((d) => ids = removeSampleData(d));
+    try {
+      await (via ?? sync).removePeriods(ids);
+    } catch (_) {
+      // サーバーに届かなかったときは、あきらめる（サーバーの見本は、90日つながらなければ自動で消える）
+    }
   }
 
   @override

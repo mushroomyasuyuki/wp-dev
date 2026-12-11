@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../rules.dart';
-import '../server_client.dart';
 import '../models.dart';
 import '../scheduler.dart';
 import 'common.dart';
@@ -12,9 +11,8 @@ import 'web_punch.dart';
 import 'shift_type_editor.dart';
 import 'store_edit_screen.dart';
 import 'past_periods_screen.dart';
-import '../sample_data.dart';
 
-const appVersion = '0.10.3';
+const appVersion = '0.10.4';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {
@@ -198,40 +196,9 @@ class SettingsScreen extends StatelessWidget {
             const ServerCard(),
             const SizedBox(height: 16),
             const SectionLabel('データ'),
-            const Notice('このアプリのデータは、この端末の中だけに保存され、外部には送信されません。機種変更やアプリの削除でデータは消えます（引き継ぎはサーバー版で対応予定）。',
+            const Notice('このアプリのデータは、この端末の中に保存されます。サーバーにつないだときだけ、スタッフのページに必要な内容（上の説明のとおり）を、サーバーに送ります。機種変更やアプリの削除で、端末のデータは消えます。',
                 kind: NoticeKind.info),
             const SizedBox(height: 8),
-            OutlinedButton(
-              onPressed: () async {
-                final msg = state.sync.connected
-                    ? '過去3か月分の確定シフトと、出勤・退勤の記録の見本を入れます。サーバーにつながっているので、スタッフのページにも出ます（あとで「見本を消す」で、消せます）。'
-                    : '過去3か月分の確定シフトと、出勤・退勤の記録の見本を入れます（あとで「見本を消す」で、消せます）。すでにシフトがある月は、飛ばします。';
-                final ok = await confirmDialog(context, '見本の過去シフトを入れますか？', msg, ok: '入れる');
-                if (!ok || !context.mounted) return;
-                var n = 0;
-                await state.update((d) => n = addSampleData(d, state.clock()));
-                if (context.mounted) toast(context, n == 0 ? '入れる月がありませんでした（すでにシフトがあります）' : '$nか月分を入れました。「過去のシフト」で見られます');
-              },
-              child: const Text('見本の過去シフトを入れる'),
-            ),
-            if (state.data.periods.any(isSamplePeriod) || state.data.records.any(isSampleRecord)) ...[
-              const SizedBox(height: 8),
-              OutlinedButton(
-                onPressed: () async {
-                  final ok = await confirmDialog(context, '見本を消しますか？', '見本のシフトと記録だけを消します（サーバーの見本も消えます）。本物のデータは消えません。', ok: '消す');
-                  if (!ok || !context.mounted) return;
-                  late List<String> ids;
-                  await state.update((d) => ids = removeSampleData(d));
-                  try {
-                    await state.sync.removePeriods(ids);
-                  } on ServerException catch (e) {
-                    if (context.mounted) toast(context, 'サーバーの見本は消せませんでした：${e.message}');
-                  }
-                  state.showLabel(state.defaultLabel.$1, state.defaultLabel.$2);
-                },
-                child: const Text('見本を消す'),
-              ),
-            ],
             const SizedBox(height: 8),
             OutlinedButton(
               style: OutlinedButton.styleFrom(foregroundColor: C.bad, side: const BorderSide(color: C.bad)),
