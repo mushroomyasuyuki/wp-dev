@@ -11,7 +11,7 @@ import 'web_punch.dart';
 import 'shift_type_editor.dart';
 import 'store_edit_screen.dart';
 
-const appVersion = '0.7.0';
+const appVersion = '0.7.1';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {

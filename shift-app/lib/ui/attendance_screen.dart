@@ -78,7 +78,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       appBar: AppBar(
         title: const Text('勤怠'),
         actions: [
-          IconButton(tooltip: 'CSVで共有', icon: const Icon(Icons.ios_share), onPressed: all.isEmpty ? null : _shareCsv),
+          TextButton.icon(onPressed: all.isEmpty ? null : _shareCsv, icon: const Icon(Icons.ios_share), label: const Text('CSV出力')),
+          const SizedBox(width: 8),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.add), label: const Text('打刻を足す')),

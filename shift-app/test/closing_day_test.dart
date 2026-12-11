@@ -407,4 +407,39 @@ void main() {
     expect(st.data.store!.industry, '居酒屋');
     expect(find.textContaining('みどり亭'), findsWidgets);
   });
+
+  testWidgets('日付・時刻の選択画面が、日本語で出る。勤怠の右上に「CSV出力」がある', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final st = await newState(DateTime(2026, 12, 7));
+    st.data.punchMode = false;
+    await tester.pumpWidget(AppScope(state: st, child: const ShiftApp()));
+    await tester.pumpAndSettle();
+    final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+    nav.push(MaterialPageRoute(builder: (_) => const AttendanceScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('CSV出力'), findsOneWidget);
+    nav.push(MaterialPageRoute(
+      builder: (c) => Scaffold(
+        body: Center(
+          child: Column(children: [
+            ElevatedButton(onPressed: () => showDatePicker(context: c, initialDate: DateTime(2026, 12, 8), firstDate: DateTime(2026), lastDate: DateTime(2028)), child: const Text('日付')),
+            ElevatedButton(onPressed: () => showTimePicker(context: c, initialTime: const TimeOfDay(hour: 9, minute: 0)), child: const Text('時刻')),
+          ]),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('日付'));
+    await tester.pumpAndSettle();
+    expect(find.text('キャンセル'), findsOneWidget);
+    expect(find.text('Cancel'), findsNothing);
+    await tester.tap(find.text('キャンセル'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('時刻'));
+    await tester.pumpAndSettle();
+    expect(find.text('キャンセル'), findsOneWidget);
+    expect(find.text('Cancel'), findsNothing);
+  });
 }
