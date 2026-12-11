@@ -217,6 +217,18 @@ check('確定シフトを公開できる（31日目まで）', $sched['status'] 
 $r = http('GET', '/s/' . $tx['x1']);
 check('確定シフトの出勤日は、本当の日付（2/20、2/1）で出る', str_contains($r['body'], '2/20（') && str_contains($r['body'], '2月のシフト（確定）'), '');
 check('ふつうの月（startDate なし）も、これまでどおり動く', http('PUT', '/api/v1/periods/p1', $period, $auth($newA))['status'] === 200 && str_contains(http('GET', '/s/' . $tx['x1'])['body'], '1月分の希望を入力'));
+check('出勤日の一覧は、折りたたまれている', str_contains($r['body'], '<details class="fold"><summary>出勤日（'));
+// 過去の確定シフトへ移動できる（1か月分だけ表示する）
+$pubIds = $pdo->query("SELECT id, month FROM periods WHERE status = 'published' AND store_id = (SELECT store_id FROM staff WHERE ext_id = 'x1' ORDER BY id LIMIT 1) ORDER BY year DESC, month DESC, id DESC")->fetchAll();
+http('PUT', '/api/v1/periods/pz', ['year' => 2026, 'month' => 12] + $period, $auth($newA));
+$p1pub = http('PUT', '/api/v1/periods/pz/schedule', ['types' => $types, 'assignments' => [['day' => 5, 'staff' => 'x1', 'type' => 't1']]], $auth($newA));
+$r2 = http('GET', '/s/' . $tx['x1']);
+check('2か月分を確定すると、前の月へのリンクが出る', $p1pub['status'] === 200 && substr_count($r2['body'], 'のシフト（確定）') === 1 && str_contains($r2['body'], '?sp=') && str_contains($r2['body'], '前の月'));
+preg_match('/href="\?sp=(\d+)#schedule"[^>]*>◀/u', $r2['body'], $mm);
+$r3 = http('GET', '/s/' . $tx['x1'] . '?sp=' . ($mm[1] ?? 0));
+check('前の月へ移動すると、その月が出る（次の月リンクあり）', $r3['status'] === 200 && str_contains($r3['body'], '12月のシフト（確定）') && str_contains($r3['body'], '次の月'));
+check('存在しない sp は、いちばん新しい月に戻る', str_contains(http('GET', '/s/' . $tx['x1'] . '?sp=999999')['body'], '2月のシフト（確定）'));
+check('確定したシフトは、いちばん新しい1か月分だけ出る', substr_count($r['body'], 'のシフト（確定）') === 1);
 
 echo "== お店の自動登録と、90日の自動削除 ==\n";
 $r = http('POST', '/api/v1/register', ['name' => '自動のお店']);

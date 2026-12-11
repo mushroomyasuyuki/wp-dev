@@ -153,22 +153,6 @@ class _ServerCardState extends State<ServerCard> {
               value: state.data.allowStaffViewAll,
               onChanged: (v) => state.update((d) => d.allowStaffViewAll = v),
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('スタッフのページに勤怠の実績を出す', style: TextStyle(fontSize: 14)),
-              subtitle: const Text(
-                'オンにすると、日付・出勤・退勤・実働時間（直近1年分）を、サーバーに自動で送ります。スタッフは、自分の分だけ見られます。オフにすると、サーバーの実績は消えます（時給は送りません）',
-                style: TextStyle(fontSize: 12),
-              ),
-              value: state.data.sendAttendance,
-              onChanged: (v) async {
-                try {
-                  await state.sync.setSendAttendance(v);
-                } on ServerException catch (e) {
-                  if (context.mounted) toast(context, e.message);
-                }
-              },
-            ),
             Row(
               children: [
                 Expanded(

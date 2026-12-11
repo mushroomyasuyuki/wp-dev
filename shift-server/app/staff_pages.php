@@ -195,7 +195,7 @@ function renderAvailability(array $staff, array $p): string
 }
 
 /** 確定シフトの閲覧（W03）。 */
-function renderSchedule(array $staff, array $p): string
+function renderSchedule(array $staff, array $p, ?int $prevId = null, ?int $nextId = null): string
 {
     $year = (int) $p['year'];
     $month = (int) $p['month'];
@@ -214,7 +214,14 @@ function renderSchedule(array $staff, array $p): string
             $mine[(int) $a['day']][] = $a;
         }
     }
-    $html = '<section class="card"><h2>' . $month . '月のシフト（確定）</h2>';
+    $html = '<section class="card" id="schedule"><h2>' . $month . '月のシフト（確定）</h2>';
+    if ($prevId !== null || $nextId !== null) {
+        $html .= '<div class="att-nav">'
+            . ($prevId !== null ? '<a class="btn" href="?sp=' . $prevId . '#schedule" aria-label="前の月のシフト">◀ 前の月</a>' : '<span></span>')
+            . '<span class="muted small">過去のシフトを見る</span>'
+            . ($nextId !== null ? '<a class="btn" href="?sp=' . $nextId . '#schedule" aria-label="次の月のシフト">次の月 ▶</a>' : '<span></span>')
+            . '</div>';
+    }
     $html .= '<p class="stat"><b>' . count($mine) . '日</b> 出勤</p>';
     $html .= '<div class="cal" role="group" aria-label="' . $month . '月の自分のシフト">' . weekHeader() . '<div class="week-grid">';
     foreach (periodCells($p) as $d) {
@@ -248,7 +255,7 @@ function renderSchedule(array $staff, array $p): string
     $html .= '</p>';
 
     if ($mine) {
-        $html .= '<h3>出勤日</h3><ul class="list">';
+        $html .= '<details class="fold"><summary>出勤日（' . count($mine) . '日）</summary><ul class="list">';
         ksort($mine);
         foreach ($mine as $d => $list) {
             $wd = periodWeekday($p, (int) $d);
@@ -259,7 +266,7 @@ function renderSchedule(array $staff, array $p): string
                     . h((string) $t['name']) . ' ' . hhmm((int) $t['start']) . '〜' . hhmm((int) $t['end']) . '</li>';
             }
         }
-        $html .= '</ul>';
+        $html .= '</ul></details>';
     } else {
         $html .= '<p class="muted">この月は、出勤の予定がありません。</p>';
     }
@@ -325,15 +332,29 @@ function handleStaffPage(string $token): never
     $pdo = db();
     $coll = $pdo->prepare("SELECT * FROM periods WHERE store_id = ? AND status = 'collecting' ORDER BY year, month LIMIT 3");
     $coll->execute([$staff['store_id']]);
-    $pub = $pdo->prepare("SELECT * FROM periods WHERE store_id = ? AND status = 'published' ORDER BY year DESC, month DESC LIMIT 2");
+    $pub = $pdo->prepare("SELECT * FROM periods WHERE store_id = ? AND status = 'published' ORDER BY year DESC, month DESC, id DESC LIMIT 36");
     $pub->execute([$staff['store_id']]);
 
     $body = '<main class="wrap"><header><p class="muted">' . h((string) $staff['store_name']) . '</p><h1>' . h((string) $staff['name']) . 'さんのページ</h1></header>';
     $any = false;
     $body .= renderPunchCard($staff);
     // 確定したシフトを、いちばん上に出す（希望の入力は、その下）。
-    foreach ($pub->fetchAll() as $p) {
-        $body .= renderSchedule($staff, $p);
+    // 確定したシフトは、1か月分だけ出す（いちばん新しい月。前の月・次の月のボタンで動かす）。
+    $pubs = $pub->fetchAll();
+    if ($pubs) {
+        $idx = 0;
+        $want = (int) ($_GET['sp'] ?? 0);
+        if ($want > 0) {
+            foreach ($pubs as $i => $row) {
+                if ((int) $row['id'] === $want) {
+                    $idx = $i;
+                    break;
+                }
+            }
+        }
+        $older = $pubs[$idx + 1]['id'] ?? null;
+        $newer = $idx > 0 ? ($pubs[$idx - 1]['id'] ?? null) : null;
+        $body .= renderSchedule($staff, $pubs[$idx], $older === null ? null : (int) $older, $newer === null ? null : (int) $newer);
         $any = true;
     }
     $body .= renderAttendance($staff);

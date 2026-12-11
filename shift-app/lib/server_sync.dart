@@ -98,7 +98,6 @@ class ServerSync {
     await state.setServerKey(key);
     await state.update((d) {
       d.serverUrl = base.toString();
-      d.sendAttendance = true; // 同意の画面で、勤怠の実績を送ることを伝えている
     });
     expired = false;
     await syncStaff();
@@ -353,7 +352,6 @@ class ServerSync {
 
   /// 勤怠の実績を、今の月から12か月前まで、月ごとに送る（前回と同じ月は送らない）。
   Future<void> _pushAttendance(ServerClient c) async {
-    if (!_d.sendAttendance) return;
     final now = state.clock();
     for (var i = 0; i <= 12; i++) {
       final first = DateTime(now.year, now.month - i);
@@ -364,16 +362,6 @@ class ServerSync {
       await c.putAttendance(key, records);
       _sentAtt[key] = sig;
     }
-  }
-
-  /// 勤怠の実績を送る／送らないを切り替える。送らなくするときは、サーバーの実績も消す。
-  Future<void> setSendAttendance(bool on) async {
-    if (!on) {
-      final c = client;
-      if (c != null) await c.clearAttendance();
-      _sentAtt.clear();
-    }
-    await state.update((d) => d.sendAttendance = on);
   }
 
   void _retry() {

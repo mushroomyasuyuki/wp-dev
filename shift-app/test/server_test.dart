@@ -368,10 +368,7 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
         TimeRecord(id: 'rc', staffId: yuki.id, inAt: DateTime(m1.year, m1.month, 3, 13, 41), outAt: DateTime(m1.year, m1.month, 3, 17, 17)),
         TimeRecord(id: 'rd', staffId: yasu.id, inAt: DateTime(m1.year, m1.month, 4, 8, 0)), // 退勤の打刻忘れ
       ]);
-      // 送るのは、オンのときだけ（手でつないだときは、オフ）
-      await sync.autoPush();
-      expect(await server.getPage(tY), isNot(contains('id="attendance"')));
-      await sync.setSendAttendance(true);
+      // つないでいれば、自動で送る
       await sync.autoPush();
       final page = await server.getPage(tY);
       expect(page, contains('勤怠の実績'));
@@ -394,9 +391,6 @@ void e2eGroup(String label, Future<PhpServer> Function() start) {
       expect(await server.getPage(tY, query: '?m=${ym(m1)}'), isNot(contains('退勤の打刻忘れ')));
       // 送る内容は、日付・出勤・退勤・実働時間だけ
       expect(ServerSync.attendanceRecords(st.data, m1.year, m1.month, today).first.keys.toSet(), {'id', 'staff', 'in', 'out', 'workMin', 'state'});
-      // オフにすると、サーバーの実績が消える
-      await sync.setSendAttendance(false);
-      expect(await server.getPage(tY), isNot(contains('id="attendance"')));
     });
 
     test('通信できないとき（サーバーが止まっている）は、日本語の説明で失敗する', () async {

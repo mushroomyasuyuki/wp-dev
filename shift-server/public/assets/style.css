@@ -62,3 +62,9 @@ th,td{border:1px solid var(--line);padding:4px 6px;text-align:center;white-space
 .att-mid { flex: 1; }
 .att-work { min-width: 3em; text-align: right; }
 .att-warn { color: var(--bad); font-weight: 700; }
+
+.fold { margin-top: 8px; }
+.fold > summary { cursor: pointer; font-weight: 700; padding: 10px 0; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: "▶ "; color: var(--muted); font-size: 12px; }
+.fold[open] > summary::before { content: "▼ "; }
