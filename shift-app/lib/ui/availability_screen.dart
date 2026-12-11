@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../models.dart';
+import '../rules.dart';
 import '../scheduler.dart';
 import '../server_client.dart';
+import 'avail_time_dialog.dart';
 import 'common.dart';
 import 'server_settings.dart';
 
@@ -309,6 +311,7 @@ class AvailabilityEditScreen extends StatefulWidget {
 
 class _AvailabilityEditScreenState extends State<AvailabilityEditScreen> {
   late Map<int, Avail> values;
+  late Map<int, (int, int)> times; // 日 → 出られる時間帯（なければ終日）
   late Period period;
   bool _initialized = false;
 
@@ -319,6 +322,26 @@ class _AvailabilityEditScreenState extends State<AvailabilityEditScreen> {
     _initialized = true;
     period = AppScope.of(context).currentPeriod();
     values = {...?period.availability[widget.staff.id]};
+    times = {...?period.availTimes[widget.staff.id]};
+  }
+
+  Future<void> _editTime(int day) async {
+    final st = AppScope.of(context).data.store!;
+    final r = await editAvailTime(
+      context,
+      title: '${period.date(day).month}/${period.date(day).day}（${weekdayLabels[period.date(day).weekday]}）に出られる時間',
+      openMin: st.openMin,
+      closeMin: st.closeMin,
+      current: times[day],
+    );
+    if (r == null) return;
+    setState(() {
+      if (r.all) {
+        times.remove(day);
+      } else {
+        times[day] = (r.from, r.to);
+      }
+    });
   }
 
   void _cycle(int day) {
@@ -333,6 +356,7 @@ class _AvailabilityEditScreenState extends State<AvailabilityEditScreen> {
         case Avail.ng:
           values.remove(day);
       }
+      if (values[day] != Avail.ok && values[day] != Avail.maybe) times.remove(day);
     });
   }
 
@@ -341,7 +365,7 @@ class _AvailabilityEditScreenState extends State<AvailabilityEditScreen> {
     await state.update((_) {
       period.availability[widget.staff.id] = {...values};
       // 出られない日・未入力の日の時間帯は、消す
-      period.availTimes[widget.staff.id]?.removeWhere((day, _) => values[day] == null || values[day] == Avail.ng);
+      period.availTimes[widget.staff.id] = {for (final e in times.entries) if (values[e.key] == Avail.ok || values[e.key] == Avail.maybe) e.key: e.value};
       period.submitted.add(widget.staff.id);
     });
     if (mounted) Navigator.pop(context);
@@ -415,6 +439,28 @@ class _AvailabilityEditScreenState extends State<AvailabilityEditScreen> {
                 ],
               ),
             ),
+            if (values.entries.any((e) => e.value != Avail.ng)) ...[
+              const SizedBox(height: 12),
+              const SectionLabel('出られる時間（任意）'),
+              CardBox(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    for (final day in openDays)
+                      if (values[day] == Avail.ok || values[day] == Avail.maybe)
+                        ListTile(
+                          dense: true,
+                          onTap: () => _editTime(day),
+                          title: Text('${period.date(day).month}/${period.date(day).day}（${weekdayLabels[period.date(day).weekday]}）　${values[day]!.mark}'),
+                          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Text(availTimeText(times[day]), style: TextStyle(fontSize: 13, color: times[day] == null ? C.muted : C.ink, fontWeight: FontWeight.w700)),
+                            const Icon(Icons.chevron_right, color: C.muted),
+                          ]),
+                        ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             FilledButton(onPressed: _save, child: const Text('この内容で保存する')),
             const SizedBox(height: 8),

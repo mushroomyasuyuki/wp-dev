@@ -444,6 +444,43 @@ void main() {
     expect(find.text('過去のシフトです（見るだけ）'), findsOneWidget);
   });
 
+  testWidgets('店長が、スタッフの代わりに、出られる時間を入れられる（希望の入力画面）。日ごとの調整から、時間を直せる', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final st = await newState(DateTime(2026, 12, 7));
+    st.data.punchMode = false;
+    final staff = st.data.staff.first;
+    await tester.pumpWidget(AppScope(state: st, child: const ShiftApp()));
+    await tester.pumpAndSettle();
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => AvailabilityEditScreen(staff: staff)));
+    await tester.pumpAndSettle();
+    expect(find.text('出られる時間（任意）'), findsNothing, reason: '○や△がまだない');
+    await tester.tap(find.text('全部 ○'));
+    await tester.pumpAndSettle();
+    expect(find.text('出られる時間（任意）'), findsOneWidget);
+    // 最初の行（終日）を、午前だけにする
+    await tester.tap(find.text('終日').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('午前だけ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('決める'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('〜12:00'), findsWidgets);
+    final scroll = find.text('この内容で保存する');
+    await tester.scrollUntilVisible(scroll, 400, scrollable: find.descendant(of: find.byType(AvailabilityEditScreen), matching: find.byType(Scrollable)).first);
+    await tester.tap(scroll);
+    await tester.pumpAndSettle();
+    final p = st.currentPeriod();
+    final times = p.availTimes[staff.id]!;
+    expect(times.length, 1);
+    expect(times.values.first.$2, 720, reason: '午前だけ → 12:00 まで');
+    // 日ごとの調整：遅番に、午前だけの人を入れようとすると、注意が出る
+    final day = times.keys.first;
+    final late = st.data.shiftTypes[1];
+    expect(candidatesFor(st.data, p, day, late.id).firstWhere((c) => c.staff.id == staff.id).block, '時間が合わない');
+  });
+
   testWidgets('お店の情報：名前・業種・営業時間をあとから直せる（深夜の閉店は「翌」）', (tester) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;

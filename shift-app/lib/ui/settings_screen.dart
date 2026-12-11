@@ -14,7 +14,7 @@ import 'store_edit_screen.dart';
 import 'past_periods_screen.dart';
 import '../sample_data.dart';
 
-const appVersion = '0.10.0';
+const appVersion = '0.10.1';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {

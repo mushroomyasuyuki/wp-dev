@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import '../rules.dart';
 import '../scheduler.dart';
+import 'avail_time_dialog.dart';
 import 'common.dart';
 
 /// S11 日別編集。手で入れた割当はロックされ、作り直しても残る。
@@ -144,6 +145,33 @@ class _TypeBlock extends StatelessWidget {
                   leading: _badge(cnd.avail),
                   title: Text(cnd.staff.name),
                   subtitle: Text('${cnd.block == null ? '問題なし' : '注意：${cnd.block}'}${_timeText(p, cnd.staff.id, day)}', style: TextStyle(fontSize: 12, color: cnd.block == null ? C.okText : C.badText)),
+                  trailing: cnd.avail == Avail.ok || cnd.avail == Avail.maybe
+                      ? IconButton(
+                          tooltip: '出られる時間を直す',
+                          icon: const Icon(Icons.schedule),
+                          onPressed: () async {
+                            final st = state.data.store!;
+                            final r = await editAvailTime(
+                              c,
+                              title: '${cnd.staff.name}さんが、この日に出られる時間',
+                              openMin: st.openMin,
+                              closeMin: st.closeMin,
+                              current: p.availTimes[cnd.staff.id]?[day],
+                            );
+                            if (r == null) return;
+                            await state.update((_) {
+                              final m = p.availTimes.putIfAbsent(cnd.staff.id, () => {});
+                              if (r.all) {
+                                m.remove(day);
+                              } else {
+                                m[day] = (r.from, r.to);
+                              }
+                            });
+                            if (c.mounted) Navigator.pop(c);
+                            if (context.mounted) await _pick(context); // 直したあとの、並びと注意で、開き直す
+                          },
+                        )
+                      : null,
                   onTap: () => Navigator.pop(c, cnd),
                 ),
             ],
