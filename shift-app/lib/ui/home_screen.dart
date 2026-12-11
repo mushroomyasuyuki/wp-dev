@@ -101,7 +101,7 @@ class HomeScreen extends StatelessWidget {
                       await state.update((d) => d.punchMode = true);
                     },
               icon: const Icon(Icons.access_time),
-              label: const Text('打刻の画面にする（スタッフが使う）'),
+              label: const Text('タイムカード打刻（スタッフ用）'),
             ),
             const SizedBox(height: 16),
             CardBox(

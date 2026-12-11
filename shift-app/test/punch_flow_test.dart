@@ -29,9 +29,9 @@ void main() {
     await tester.pumpWidget(AppScope(state: state, child: const ShiftApp()));
     await tester.pumpAndSettle();
 
-    // ホーム → 打刻の画面にする（PINも引き継ぎコードも出ない）
-    expect(find.text('打刻の画面にする（スタッフが使う）'), findsOneWidget);
-    await tester.tap(find.text('打刻の画面にする（スタッフが使う）'));
+    // ホーム → タイムカード打刻（PINも引き継ぎコードも出ない）
+    expect(find.text('タイムカード打刻（スタッフ用）'), findsOneWidget);
+    await tester.tap(find.text('タイムカード打刻（スタッフ用）'));
     await tester.pumpAndSettle();
     expect(find.textContaining('PIN'), findsNothing);
     expect(find.text('引き継ぎコード'), findsNothing);
