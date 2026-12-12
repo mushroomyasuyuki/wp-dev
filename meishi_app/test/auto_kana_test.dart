@@ -79,4 +79,15 @@ void main() {
       'たかはし ゆうすけ',
     );
   });
+
+  test('「太郎」「次郎」などは、辞書の1字ずつの誤読を避けて読む', () async {
+    final kana = RegExp(r'^[ぁ-ゖー]+$');
+    Future<String> fake(String t) async {
+      if (kana.hasMatch(t)) return t;
+      return {'山田': 'やまだ', '太': 'ふとし', '郎': 'ろう', '次': 'つぎ'}[t] ?? '';
+    }
+
+    expect(await readingOfName('山田 太郎', convert: fake), 'やまだ たろう');
+    expect(await readingOfName('山田 次郎', convert: fake), 'やまだ じろう');
+  });
 }

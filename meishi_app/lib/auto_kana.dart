@@ -54,6 +54,20 @@ const _variants = {
 String normalizeVariants(String s) =>
     s.split('').map((ch) => _variants[ch] ?? ch).join();
 
+/// 辞書が1字ずつ別々に読んで誤るよく使う名前（例：「太郎」を「ふとし ろう」と読む）。
+/// 辞書にかける前に、読みを決めておく。
+const _nameWords = {
+  '太郎': 'たろう',
+  '次郎': 'じろう',
+  '三郎': 'さぶろう',
+  '四郎': 'しろう',
+  '五郎': 'ごろう',
+  '一郎': 'いちろう',
+  '二郎': 'じろう',
+  '十郎': 'じゅうろう',
+  '健太郎': 'けんたろう',
+};
+
 /// 読みとして使える文字だけにそろえる。
 /// 変換結果に、変換できなかった漢字や、記号・空白が混ざることがあるため。
 String cleanReading(String s) {
@@ -73,7 +87,9 @@ Future<String> readingOfName(String name, {ToHiragana? convert}) async {
   final out = <String>[];
   for (final p in parts) {
     if (p.isEmpty) continue;
-    final r = cleanReading(await convert(normalizeVariants(p)));
+    var q = normalizeVariants(p);
+    _nameWords.forEach((k, v) => q = q.replaceAll(k, v));
+    final r = cleanReading(await convert(q));
     if (r.isNotEmpty) out.add(r);
   }
   // 姓と名の間は空白で区切る（電話帳の姓・名のよみがなに分けるため）

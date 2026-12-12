@@ -34,6 +34,7 @@ class ListScreen extends StatefulWidget {
 class _ListScreenState extends State<ListScreen> {
   List<BizCard> _cards = [];
   String _q = '';
+  final _searchCtl = TextEditingController();
   String _period = 'all'; // all / today / week / month / custom
   DateTimeRange? _custom;
   bool _byCompany = false; // 50音の対象：false=氏名、true=会社名
@@ -651,6 +652,12 @@ class _ListScreenState extends State<ListScreen> {
   }
 
   @override
+  void dispose() {
+    _searchCtl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       leading: _selecting
@@ -682,10 +689,24 @@ class _ListScreenState extends State<ListScreen> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
           child: SearchBar(
+            controller: _searchCtl,
             hintText: '氏名・会社名・メモで検索',
             leading: const Icon(Icons.search),
+            // 文字があるときだけ✖を出し、押すと検索をクリアして全件に戻す
+            trailing: [
+              if (_q.isNotEmpty)
+                IconButton(
+                  tooltip: '検索をクリア',
+                  icon: const Icon(Icons.close),
+                  onPressed: () {
+                    _searchCtl.clear();
+                    setState(() => _q = '');
+                    _reload();
+                  },
+                ),
+            ],
             onChanged: (v) {
-              _q = v;
+              setState(() => _q = v);
               _reload();
             },
           ),
