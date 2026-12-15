@@ -5,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auto_kana.dart';
 import '../camera_result.dart';
 import '../db.dart';
+import '../group_mail.dart';
 import '../delete_dialog.dart';
 import '../main.dart';
 import '../group_ui.dart';
@@ -343,6 +345,85 @@ class _ListScreenState extends State<ListScreen> {
           .showSnackBar(SnackBar(content: Text('$n枚をグループに入れました')));
   }
 
+  /// 今のグループの名刺のアドレスに、BCC（非表示の宛先）でメールを作る。有料機能。
+  Future<void> _mailGroup() async {
+    if (!plan.isPro) {
+      _go(const PlanScreen(reason: 'グループへの一括メールは有料プランの機能です。'));
+      return;
+    }
+    final gid = _groupId;
+    if (gid == null) return;
+    final groups = await repo.groups();
+    final name =
+        groups.where((g) => g.id == gid).map((g) => g.name).firstOrNull ?? '';
+    final cards = await repo.search('', groupId: gid);
+    final emails = collectEmails(cards);
+    final skipped = countWithoutEmail(cards);
+    if (!mounted) return;
+    if (emails.isEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('送れるメールアドレスがありません'),
+          content: Text('「$name」には、正しい形式のメールアドレスが登録されていません。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final batches = batchEmails(emails);
+    final go = await showDialog<List<String>?>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text('「$name」にメール'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${emails.length}件のアドレスを、BCC（非表示の宛先）に入れてメールを作ります。'),
+              if (skipped > 0) Text('※ アドレスのない・形式が違う名刺は$skipped件あり、含めません。'),
+              const SizedBox(height: 12),
+              const Text(
+                '注意：読み取りの誤りが残っているアドレスも送られます。送る前に、名刺の内容を確認してください。広告・宣伝のメールは、相手の同意が必要な場合があります（特定電子メール法）。',
+                style: TextStyle(color: Colors.orange),
+              ),
+              const SizedBox(height: 12),
+              for (var i = 0; i < batches.length; i++)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.mail_outline),
+                  title: Text(
+                    batches.length == 1
+                        ? 'メールを作成（${batches[i].length}件）'
+                        : '${i + 1}通目（${i * mailBatchSize + 1}〜${i * mailBatchSize + batches[i].length}件目）',
+                  ),
+                  onTap: () => Navigator.pop(context, batches[i]),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('やめる'),
+          ),
+        ],
+      ),
+    );
+    if (go == null) return;
+    final ok = await launchUrl(bccMailUri(go));
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('メールアプリを開けませんでした')));
+    }
+  }
+
   /// 選んだ名刺を、まとめて削除する。
   Future<void> _bulkDelete() async {
     final n = _picked.length;
@@ -669,6 +750,12 @@ class _ListScreenState extends State<ListScreen> {
           : null,
       title: Text(_selecting ? '${_picked.length}枚を選択中' : '名刺まるっと'),
       actions: [
+        if (!_selecting && _groupId != null)
+          IconButton(
+            tooltip: 'このグループにメール',
+            icon: const Icon(Icons.mail_outline),
+            onPressed: _mailGroup,
+          ),
         if (_selecting) ...[
           TextButton.icon(
             onPressed: _bulkAdd,
