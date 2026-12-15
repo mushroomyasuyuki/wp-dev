@@ -180,7 +180,7 @@ CsvResult cardsFromRows(List<List<String>> rows, {DateTime? now}) {
     for (var i = 0; i < cols.length && i < r.length; i++) {
       final f = cols[i];
       if (f != null && r[i].trim().isNotEmpty && !v.containsKey(f))
-        v[f] = r[i].trim();
+        v[f] = unescapeFormula(r[i].trim());
     }
     var name = v['name'] ?? '';
     if (name.isEmpty && (v['last'] != null || v['first'] != null)) {
@@ -224,3 +224,7 @@ CsvResult cardsFromRows(List<List<String>> rows, {DateTime? now}) {
   }
   return CsvResult(cards, hasHeader, groups);
 }
+
+/// 書き出し時に、数式として実行されないよう頭に付けた「'」を外す（このアプリのCSVを取り込み直すため）。
+String unescapeFormula(String s) =>
+    RegExp(r"^'[=@+\-\t\r]").hasMatch(s) ? s.substring(1) : s;

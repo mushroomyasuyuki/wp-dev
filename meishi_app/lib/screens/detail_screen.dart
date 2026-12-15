@@ -163,7 +163,12 @@ class _DetailScreenState extends State<DetailScreen> {
           row(Icons.phone, '電話', c.phone, url: 'tel:${c.phone}'),
           row(Icons.smartphone, '携帯', c.mobile, url: 'tel:${c.mobile}'),
           row(Icons.print_outlined, 'FAX', c.fax),
-          row(Icons.mail_outline, 'メール', c.email, url: 'mailto:${c.email}'),
+          row(
+            Icons.mail_outline,
+            'メール',
+            c.email,
+            url: Uri(scheme: 'mailto', path: c.email).toString(),
+          ),
           row(
             Icons.place_outlined,
             '住所',

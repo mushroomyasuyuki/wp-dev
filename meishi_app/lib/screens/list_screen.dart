@@ -587,7 +587,10 @@ class _ListScreenState extends State<ListScreen> {
     BizCard? card;
     String? problem;
     try {
-      final name = '${_stamp(DateTime.now())}.jpg';
+      // 同じ秒に続けて取り込んでも名前が重ならないよう、ミリ秒まで付ける
+      final now = DateTime.now();
+      final name =
+          '${_stamp(now)}_${now.millisecond.toString().padLeft(3, '0')}.jpg';
       final original = await File(picked.path).readAsBytes();
       Uint8List big = original;
       try {
@@ -648,6 +651,18 @@ class _ListScreenState extends State<ListScreen> {
     return (card, problem);
   }
 
+  /// 保存しなかった名刺の、表示用画像と一時保存の画像を消す。
+  /// 外部フォルダ(SDカード等)に保存できた画像は、元の写真として残す。
+  Future<void> _discardFiles(BizCard c) async {
+    for (final path in [c.thumbPath, if (c.imagePending) c.imageUri]) {
+      if (path.isEmpty) continue;
+      try {
+        final f = File(path);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }
+  }
+
   /// 複数の写真を、確認なしで、続けて取り込む（読み取れなかったものは保存しない）。
   Future<void> _importMany(List<XFile> files) async {
     final go = await showDialog<bool>(
@@ -697,9 +712,11 @@ class _ListScreenState extends State<ListScreen> {
           ok++;
         } catch (e) {
           failed.add('${i + 1}枚目: 保存に失敗');
+          await _discardFiles(card);
         }
       } else {
         failed.add('${i + 1}枚目: ${problem ?? '文字が見つかりませんでした'}');
+        if (card != null) await _discardFiles(card);
       }
       if (mounted) setState(() => _busy = '取り込み中…（${i + 1}/$limit枚）');
     }

@@ -88,7 +88,11 @@ Future<String> readingOfName(String name, {ToHiragana? convert}) async {
   for (final p in parts) {
     if (p.isEmpty) continue;
     var q = normalizeVariants(p);
-    _nameWords.forEach((k, v) => q = q.replaceAll(k, v));
+    final keys = _nameWords.keys.toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
+    for (final k in keys) {
+      q = q.replaceAll(k, _nameWords[k]!);
+    }
     final r = cleanReading(await convert(q));
     if (r.isNotEmpty) out.add(r);
   }

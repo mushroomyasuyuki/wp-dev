@@ -44,7 +44,11 @@ class PlanService extends ChangeNotifier {
 
   Future<void> _recheck() async {
     _sawActive = false;
-    await InAppPurchase.instance.restorePurchases();
+    try {
+      await InAppPurchase.instance.restorePurchases();
+    } catch (_) {
+      return; // 確認できなかったときは、今の状態のまま（次回また確認する）
+    }
     await Future.delayed(const Duration(seconds: 6));
     if (!_sawActive) await _setPro(false);
     (await SharedPreferences.getInstance()).setInt(

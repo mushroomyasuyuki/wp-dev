@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../csv_export.dart';
 import '../csv_import.dart';
 import '../duplicates.dart';
 import '../main.dart';
@@ -89,7 +90,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _refresh();
   }
 
-  String _csvCell(String s) => '"${s.replaceAll('"', '""')}"';
+  String _csvCell(String s) => csvCell(s);
 
   /// CSVから名刺を一括で取り込む。
   Future<void> _importCsv() async {
