@@ -21,12 +21,12 @@ void main() {
     expect(countWithoutEmail(cards), 2);
   });
 
-  test('50件ごとに分ける', () {
-    final emails = List.generate(120, (i) => 'u$i@example.com');
+  test('30件ずつに分ける', () {
+    final emails = List.generate(70, (i) => 'u$i@example.com');
     final b = batchEmails(emails);
     expect(b.length, 3);
-    expect(b[0].length, 50);
-    expect(b[2].length, 20);
+    expect(b[0].length, 30);
+    expect(b[2].length, 10);
   });
 
   test('BCCのURLは、アドレスを%エンコードし、宛先だけを入れる', () {

@@ -351,9 +351,64 @@ class _ListScreenState extends State<ListScreen> {
       _go(const PlanScreen(reason: 'グループへの一括メールは有料プランの機能です。'));
       return;
     }
-    final gid = _groupId;
-    if (gid == null) return;
+    // 送るグループを選ぶ（今開いているグループがあれば、それを先頭に）
     final groups = await repo.groups();
+    if (!mounted) return;
+    if (groups.isEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('グループがありません'),
+          content: const Text(
+            '一括メールは、グループごとに送ります。先に「＋ グループ」でグループを作り、名刺を入れてください。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final counts = <int, int>{};
+    for (final g in groups) {
+      counts[g.id] = collectEmails(await repo.search('', groupId: g.id)).length;
+    }
+    if (!mounted) return;
+    final ordered = [
+      ...groups.where((g) => g.id == _groupId),
+      ...groups.where((g) => g.id != _groupId),
+    ];
+    final gid = await showDialog<int>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('どのグループにメールしますか？'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final g in ordered)
+                ListTile(
+                  leading: const Icon(Icons.folder_open_outlined),
+                  title: Text(g.name),
+                  subtitle: Text('送れるアドレス ${counts[g.id]}件'),
+                  onTap: () => Navigator.pop(context, g.id),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('やめる'),
+          ),
+        ],
+      ),
+    );
+    if (gid == null || !mounted) return;
     final name =
         groups.where((g) => g.id == gid).map((g) => g.name).firstOrNull ?? '';
     final cards = await repo.search('', groupId: gid);
@@ -801,7 +856,7 @@ class _ListScreenState extends State<ListScreen> {
           : null,
       title: Text(_selecting ? '${_picked.length}枚を選択中' : '名刺まるっと'),
       actions: [
-        if (!_selecting && _groupId != null)
+        if (!_selecting)
           TextButton.icon(
             onPressed: _mailGroup,
             icon: const Icon(Icons.mail_outline),

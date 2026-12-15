@@ -1,7 +1,7 @@
 import 'models.dart';
 
-/// 1通のBCCに入れる最大件数。多すぎると、メールアプリが開けないことがあるため分ける。
-const mailBatchSize = 50;
+/// 1通のBCCに入れる最大件数（30件ずつ）。多すぎると、メールアプリが開けない・迷惑メール扱いされることがあるため分ける。
+const mailBatchSize = 30;
 
 final _reMail = RegExp(
   r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+$',
