@@ -358,14 +358,25 @@ class _ListScreenState extends State<ListScreen> {
         groups.where((g) => g.id == gid).map((g) => g.name).firstOrNull ?? '';
     final cards = await repo.search('', groupId: gid);
     final emails = collectEmails(cards);
-    final skipped = countWithoutEmail(cards);
+    final excluded = excludedCards(cards);
+    final errors = excluded.where((e) => e.reason != duplicateReason).length;
     if (!mounted) return;
     if (emails.isEmpty) {
       await showDialog<void>(
         context: context,
         builder: (_) => AlertDialog(
           title: const Text('送れるメールアドレスがありません'),
-          content: Text('「$name」には、正しい形式のメールアドレスが登録されていません。'),
+          content: SingleChildScrollView(
+            child: Text(
+              [
+                '「$name」には、正しい形式のメールアドレスが登録されていません。',
+                '',
+                '宛先に入らない名刺：${excluded.length}件',
+                for (final e in excluded)
+                  '・${e.card.name.isEmpty ? (e.card.company.isEmpty ? '（名前なし）' : e.card.company) : e.card.name}：${e.reason}',
+              ].join('\n'),
+            ),
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
@@ -387,7 +398,30 @@ class _ListScreenState extends State<ListScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('${emails.length}件のアドレスを、BCC（非表示の宛先）に入れてメールを作ります。'),
-              if (skipped > 0) Text('※ アドレスのない・形式が違う名刺は$skipped件あり、含めません。'),
+              if (excluded.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  errors > 0
+                      ? '宛先に入らない名刺：$errors件'
+                      : '同じアドレスをまとめた名刺：${excluded.length}件',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: errors > 0 ? Colors.red : null,
+                  ),
+                ),
+                for (final e in excluded)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      '・${e.card.name.isEmpty ? (e.card.company.isEmpty ? '（名前なし）' : e.card.company) : e.card.name}：${e.reason}',
+                    ),
+                  ),
+                if (errors > 0)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Text('送りたい場合は、名刺を開いて「編集」でアドレスを直してください。'),
+                  ),
+              ],
               const SizedBox(height: 12),
               const Text(
                 '注意：読み取りの誤りが残っているアドレスも送られます。送る前に、名刺の内容を確認してください。広告・宣伝のメールは、相手の同意が必要な場合があります（特定電子メール法）。',
@@ -768,10 +802,10 @@ class _ListScreenState extends State<ListScreen> {
       title: Text(_selecting ? '${_picked.length}枚を選択中' : '名刺まるっと'),
       actions: [
         if (!_selecting && _groupId != null)
-          IconButton(
-            tooltip: 'このグループにメール',
-            icon: const Icon(Icons.mail_outline),
+          TextButton.icon(
             onPressed: _mailGroup,
+            icon: const Icon(Icons.mail_outline),
+            label: const Text('メール'),
           ),
         if (_selecting) ...[
           TextButton.icon(

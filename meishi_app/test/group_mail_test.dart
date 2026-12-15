@@ -35,4 +35,19 @@ void main() {
     expect(u.toString(), 'mailto:?bcc=a%40example.com%2Cb%40example.com');
     expect(u.toString(), isNot(contains('+')));
   });
+
+  test('宛先に入らない名刺と理由が分かる', () {
+    final cards = [
+      BizCard(name: '山田', email: 'a@example.com'),
+      BizCard(name: '佐藤', email: ''),
+      BizCard(name: '鈴木', email: 'suzuki@@example'),
+      BizCard(name: '田中', email: 'A@example.com'),
+    ];
+    final ex = excludedCards(cards);
+    expect(ex.map((e) => e.card.name), ['佐藤', '鈴木', '田中']);
+    expect(ex[0].reason, contains('ありません'));
+    expect(ex[1].reason, contains('形式'));
+    expect(ex[2].reason, duplicateReason);
+    expect(countWithoutEmail(cards), 2); // 重複はエラーに数えない
+  });
 }

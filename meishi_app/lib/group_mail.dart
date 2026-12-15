@@ -21,9 +21,26 @@ List<String> collectEmails(List<BizCard> cards) {
 }
 
 /// 送れなかった（アドレスがない・形式が違う）名刺の件数。
-int countWithoutEmail(List<BizCard> cards) {
-  final ok = collectEmails(cards).map((e) => e.toLowerCase()).toSet();
-  return cards.where((c) => !ok.contains(c.email.trim().toLowerCase())).length;
+int countWithoutEmail(List<BizCard> cards) =>
+    excludedCards(cards).where((e) => e.reason != duplicateReason).length;
+
+const duplicateReason = 'ほかの名刺と同じアドレス（1通にまとめます）';
+
+/// 宛先に入らない名刺と、その理由。画面で「誰が、なぜ入らないか」を見せるため。
+List<({BizCard card, String reason})> excludedCards(List<BizCard> cards) {
+  final seen = <String>{};
+  final out = <({BizCard card, String reason})>[];
+  for (final c in cards) {
+    final e = c.email.trim();
+    if (e.isEmpty) {
+      out.add((card: c, reason: 'メールアドレスがありません'));
+    } else if (!_reMail.hasMatch(e)) {
+      out.add((card: c, reason: 'アドレスの形式が正しくありません（$e）'));
+    } else if (!seen.add(e.toLowerCase())) {
+      out.add((card: c, reason: duplicateReason));
+    }
+  }
+  return out;
 }
 
 /// 宛先を分ける。1通あたり [size] 件まで。
