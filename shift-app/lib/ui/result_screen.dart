@@ -200,7 +200,7 @@ class _ResultScreenState extends State<ResultScreen> {
                   ],
                   const SizedBox(height: 16),
                   if (p.status == PeriodStatus.draft && !past) ...[
-                    FilledButton(onPressed: () => _publish(p, r), child: const Text('確認して確定する')),
+                    FilledButton(onPressed: () => _publish(p, r), child: const Text('確定させる')),
                     const SizedBox(height: 6),
                     const Text('不足が残っていても確定できます。', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: C.muted)),
                   ] else ...[

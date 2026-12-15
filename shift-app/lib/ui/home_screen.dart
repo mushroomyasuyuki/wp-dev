@@ -31,7 +31,7 @@ class HomeScreen extends StatelessWidget {
       PeriodStatus.collecting when submitted < active.length =>
         ('希望を集めています', '従業員にシフト希望をリクエスト', () => go(const AvailabilityScreen())),
       PeriodStatus.collecting => ('希望がそろいました', '自動作成する', () => go(const ResultScreen(autoGenerate: true))),
-      PeriodStatus.draft => ('下書きがあります', '確認して確定する', () => go(const ResultScreen())),
+      PeriodStatus.draft => ('下書きがあります', 'シフト確認して確定する', () => go(const ResultScreen())),
       PeriodStatus.published => ('シフトが確定しました', 'シフト作成（確定済み）', () => go(const ResultScreen())),
     };
 
