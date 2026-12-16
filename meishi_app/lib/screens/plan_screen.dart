@@ -38,6 +38,7 @@ class PlanScreen extends StatelessWidget {
               _row('画像の自動保存', '○', '○'),
               _row('CSV書き出し', '—', '○'),
               _row('連絡先への登録', '—', '○'),
+              _row('グループへの一括メール', '—', '○'),
             ],
           ),
           const SizedBox(height: 16),
