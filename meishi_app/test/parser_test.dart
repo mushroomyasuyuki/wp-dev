@@ -120,4 +120,26 @@ void main() {
     expect(c.name, '山田 太郎');
     expect(c.title, 'チーフマネージャー');
   });
+
+  test('ふりがなの行を氏名にしない。役職と同じ行の氏名を取り出す（実機で外れた例）', () {
+    final c = parseCard(const [
+      OcrLine('若崎特許商標事務所', 30, 10, 0),
+      OcrLine('わか', 12, 60, 100),
+      OcrLine('ざき', 12, 60, 140),
+      OcrLine('弁 理 士  若 崎 義 和', 40, 75, 0),
+    ]);
+    expect(c.name, '若崎義和');
+    expect(c.title, '弁理士');
+    expect(c.company, '若崎特許商標事務所');
+    expect(c.nameKana, 'わかざき');
+  });
+
+  test('役職が前でも後ろでも、氏名と分ける', () {
+    final a = parseCard(const [OcrLine('代表取締役社長 山田 太郎', 40, 10, 0)]);
+    expect(a.title, '代表取締役社長');
+    expect(a.name, '山田太郎');
+    final b = parseCard(const [OcrLine('佐藤花子 部長', 40, 10, 0)]);
+    expect(b.title, '部長');
+    expect(b.name, '佐藤花子');
+  });
 }

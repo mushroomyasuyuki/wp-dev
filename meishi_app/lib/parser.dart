@@ -229,6 +229,18 @@ BizCard parseCard(List<OcrLine> lines) {
       card.department = t;
       continue;
     }
+    // 役職と氏名が同じ行に読み取られたとき（「弁理士 若崎義和」「山田太郎 代表取締役」）は、
+    // 役職と氏名に分け、氏名の部分は氏名の候補に回す
+    final tn = splitTitleAndName(tc, reTitle, reDept, reCompany);
+    if (tn != null) {
+      if (card.title.isEmpty) {
+        card.title = tn.title;
+      } else if (!card.title.contains(tn.title)) {
+        card.title = '${card.title} ${tn.title}';
+      }
+      rest.add(OcrLine(tn.name, l.height, l.top, l.left));
+      continue;
+    }
     if ((reTitle.hasMatch(tc) && tc.length <= 20) ||
         (reTitleEn.hasMatch(t) && t.length <= 45)) {
       if (card.title.isEmpty) {
@@ -269,7 +281,11 @@ BizCard parseCard(List<OcrLine> lines) {
   for (final l in rest) {
     // 先頭・末尾の読点などは、判定の前に取り除く（「山田太郎、」を氏名として見つけるため）
     final compact = trimStrayMarks(l.text).replaceAll(RegExp(r'\s'), '');
+    // 仮名だけの短い行（「わか」「ざき」のような、名刺に印刷されたふりがな）は氏名にしない
+    final kanaOnlyShort =
+        compact.length <= 4 && RegExp(r'^[ぁ-ゖァ-ヶー]+$').hasMatch(compact);
     final jaOk =
+        !kanaOnlyShort &&
         compact.length >= 2 &&
         compact.length <= 8 &&
         !RegExp(r'[0-9@:/.,()\-]').hasMatch(compact) &&
@@ -387,4 +403,42 @@ BizCard parseCard(List<OcrLine> lines) {
   // 判定できなかった行はメモ欄へ（情報が消えない）
   card.memo = rest.map((l) => l.text).join('\n');
   return card;
+}
+
+/// 役職と氏名が1行になっているとき、役職と氏名に分ける（分けられなければ null）。
+/// 例：「弁理士若崎義和」→（弁理士, 若崎義和）、「山田太郎代表取締役」→（代表取締役, 山田太郎）。
+/// 空白を取り除いた文字（tc）で判定する。
+({String title, String name})? splitTitleAndName(
+  String tc,
+  RegExp reTitle,
+  RegExp reDept,
+  RegExp reCompany,
+) {
+  if (tc.length > 20) return null;
+  bool nameLike(String s) =>
+      RegExp(r'^[一-鿿々ぁ-ゖァ-ヶー]{2,6}$').hasMatch(s) &&
+      !reTitle.hasMatch(s) &&
+      !reDept.hasMatch(s) &&
+      !reCompany.hasMatch(s);
+  final ms = reTitle.allMatches(tc).toList();
+  if (ms.isEmpty) return null;
+  // 先頭から続く役職（「代表取締役社長」のように、いくつかの語が続くことがある）
+  var end = 0;
+  for (final m in ms) {
+    if (m.start != end) break;
+    end = m.end;
+  }
+  if (end > 0 && nameLike(tc.substring(end))) {
+    return (title: tc.substring(0, end), name: tc.substring(end));
+  }
+  // 末尾まで続く役職
+  var start = tc.length;
+  for (final m in ms.reversed) {
+    if (m.end != start) break;
+    start = m.start;
+  }
+  if (start < tc.length && nameLike(tc.substring(0, start))) {
+    return (title: tc.substring(start), name: tc.substring(0, start));
+  }
+  return null;
 }
