@@ -974,7 +974,12 @@ class _ListScreenState extends State<ListScreen> {
           TextButton.icon(
             onPressed: _mailGroup,
             icon: const Icon(Icons.mail_outline),
-            label: Text(tr('メール', 'Email')),
+            // 2行にして、タイトルを狭くしすぎない
+            label: Text(
+              tr('グループ一括メール\n（30件ずつ）', 'Group email\n(30 per batch)'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, height: 1.2),
+            ),
           ),
         if (_selecting) ...[
           TextButton.icon(
