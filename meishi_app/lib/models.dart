@@ -1,3 +1,15 @@
+/// 電話・携帯・FAX の番号を半角にそろえる。
+/// 全角の英数字・記号（０-９、＋、（）、－ など）、全角スペース、
+/// ハイフンに似た文字（‐ – — − ー ｰ など）を半角にする。
+String halfPhone(String s) => s
+    .replaceAllMapped(
+      RegExp('[\uFF01-\uFF5E]'),
+      (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - 0xFEE0),
+    )
+    .replaceAll('\u3000', ' ')
+    .replaceAll(RegExp('[‐‑‒–—―−ーｰ]'), '-')
+    .trim();
+
 /// 名刺1枚分のデータ。DBの1行に対応する。
 class BizCard {
   int? id;
@@ -42,9 +54,9 @@ class BizCard {
     'company_kana': companyKana,
     'department': department,
     'title': title,
-    'phone': phone,
-    'mobile': mobile,
-    'fax': fax,
+    'phone': halfPhone(phone),
+    'mobile': halfPhone(mobile),
+    'fax': halfPhone(fax),
     'email': email,
     'address': address,
     'url': url,
@@ -66,9 +78,9 @@ class BizCard {
     companyKana: m['company_kana'] as String? ?? '',
     department: m['department'] as String? ?? '',
     title: m['title'] as String? ?? '',
-    phone: m['phone'] as String? ?? '',
-    mobile: m['mobile'] as String? ?? '',
-    fax: m['fax'] as String? ?? '',
+    phone: halfPhone(m['phone'] as String? ?? ''),
+    mobile: halfPhone(m['mobile'] as String? ?? ''),
+    fax: halfPhone(m['fax'] as String? ?? ''),
     email: m['email'] as String? ?? '',
     address: m['address'] as String? ?? '',
     url: m['url'] as String? ?? '',

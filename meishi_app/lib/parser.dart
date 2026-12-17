@@ -63,7 +63,9 @@ BizCard parseCard(List<OcrLine> lines) {
   );
 
   String norm(String s) => s
-      .replaceAll(RegExp(r'[‐‑‒–—―−]'), '-')
+      .replaceAll(RegExp(r'[‐‑‒–—―−－]'), '-')
+      .replaceAll('＋', '+')
+      .replaceAll('\u3000', ' ')
       // 長音符「ー」は、カタカナの後ろ（マネージャー等）では、そのまま残す
       .replaceAll(RegExp(r'(?<![ァ-ヶー])[ーｰ]'), '-')
       .replaceAll('（', '(')
@@ -79,7 +81,8 @@ BizCard parseCard(List<OcrLine> lines) {
       .replaceAll('＠', '@')
       .replaceAll('：', ':');
 
-  void put(String field, String value) {
+  void put(String field, String raw) {
+    final value = halfPhone(raw);
     switch (field) {
       case 'phone':
         if (card.phone.isEmpty) card.phone = value;
