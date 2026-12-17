@@ -4,6 +4,7 @@ import '../contacts.dart';
 import '../main.dart';
 import '../models.dart';
 import 'plan_screen.dart';
+import '../lang.dart';
 
 /// 電話帳への登録。「全件まとめて」か「選んで」を選べる。
 class ContactsRegisterScreen extends StatefulWidget {
@@ -44,7 +45,12 @@ class _ContactsRegisterScreenState extends State<ContactsRegisterScreen> {
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (_) => const PlanScreen(reason: '電話帳への登録は有料プランの機能です。'),
+          builder: (_) => PlanScreen(
+            reason: tr(
+              '電話帳への登録は有料プランの機能です。',
+              'Adding to contacts is a Pro plan feature.',
+            ),
+          ),
         ),
       );
       return;
@@ -53,18 +59,26 @@ class _ContactsRegisterScreenState extends State<ContactsRegisterScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: Text('${targets.length}件を電話帳に登録しますか？'),
-        content: const Text(
-          '端末の電話帳に新しい連絡先として追加します。同じ人がすでに電話帳にいても、別の連絡先として追加されます。',
+        title: Text(
+          tr(
+            '${targets.length}件を電話帳に登録しますか？',
+            'Add ${targets.length} cards to contacts?',
+          ),
+        ),
+        content: Text(
+          tr(
+            '端末の電話帳に新しい連絡先として追加します。同じ人がすでに電話帳にいても、別の連絡先として追加されます。',
+            'They will be added as new contacts on this device. If the same person is already in your contacts, a separate contact is added.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('やめる'),
+            child: Text(tr('やめる', 'Cancel')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('登録する'),
+            child: Text(tr('登録する', 'Add')),
           ),
         ],
       ),
@@ -75,12 +89,21 @@ class _ContactsRegisterScreenState extends State<ContactsRegisterScreen> {
       final n = await registerCardsToContacts(
         targets,
         onProgress: (d, t) {
-          if (mounted) setState(() => _progress = '電話帳に登録中… $d / $t');
+          if (mounted)
+            setState(
+              () => _progress = tr(
+                '電話帳に登録中… $d / $t',
+                'Adding to contacts… $d / $t',
+              ),
+            );
         },
       );
-      msg = '$n件を電話帳に登録しました';
+      msg = tr('$n件を電話帳に登録しました', 'Added $n cards to contacts');
     } catch (e) {
-      msg = '登録できませんでした：${e is StateError ? e.message : e}';
+      msg = tr(
+        '登録できませんでした：${e is StateError ? e.message : e}',
+        'Could not add: ${e is StateError ? e.message : e}',
+      );
     }
     if (!mounted) return;
     setState(() => _progress = null);
@@ -94,23 +117,23 @@ class _ContactsRegisterScreenState extends State<ContactsRegisterScreen> {
     final todo = _todo;
     final registered = _cards.length - todo.length;
     return Scaffold(
-      appBar: AppBar(title: const Text('電話帳に登録')),
+      appBar: AppBar(title: Text(tr('電話帳に登録', 'Add to contacts'))),
       body: !_loaded
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: EdgeInsets.all(16),
                   child: SegmentedButton<_Mode>(
-                    segments: const [
+                    segments: [
                       ButtonSegment(
                         value: _Mode.all,
-                        label: Text('全件まとめて'),
+                        label: Text(tr('全件まとめて', 'All at once')),
                         icon: Icon(Icons.done_all),
                       ),
                       ButtonSegment(
                         value: _Mode.pick,
-                        label: Text('選んで登録'),
+                        label: Text(tr('選んで登録', 'Choose cards')),
                         icon: Icon(Icons.checklist),
                       ),
                     ],
@@ -139,7 +162,10 @@ class _ContactsRegisterScreenState extends State<ContactsRegisterScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '登録していない名刺：${todo.length}件\n登録済みの名刺：$registered件（二重には登録しません）',
+          tr(
+            '登録していない名刺：${todo.length}件\n登録済みの名刺：$registered件（二重には登録しません）',
+            'Not yet added: ${todo.length}\nAlready added: $registered (never added twice)',
+          ),
           style: Theme.of(context).textTheme.bodyLarge,
         ),
         const SizedBox(height: 16),
@@ -150,13 +176,22 @@ class _ContactsRegisterScreenState extends State<ContactsRegisterScreen> {
           icon: const Icon(Icons.contacts_outlined),
           label: Text(
             plan.isPro
-                ? '未登録の${todo.length}件を電話帳に登録'
-                : '未登録の${todo.length}件を電話帳に登録（有料）',
+                ? tr(
+                    '未登録の${todo.length}件を電話帳に登録',
+                    'Add ${todo.length} new cards to contacts',
+                  )
+                : tr(
+                    '未登録の${todo.length}件を電話帳に登録（有料）',
+                    'Add ${todo.length} new cards to contacts (Pro)',
+                  ),
           ),
         ),
         const SizedBox(height: 12),
-        const Text(
-          '端末の「連絡先」の許可を求められます。登録後は、電話帳アプリから確認できます。',
+        Text(
+          tr(
+            '端末の「連絡先」の許可を求められます。登録後は、電話帳アプリから確認できます。',
+            'You will be asked to allow access to Contacts. After adding, you can find them in your Contacts app.',
+          ),
           style: TextStyle(color: Colors.grey),
         ),
       ],
@@ -175,18 +210,18 @@ class _ContactsRegisterScreenState extends State<ContactsRegisterScreen> {
                   ..clear()
                   ..addAll(_todo.map((c) => c.id!)),
               ),
-              child: const Text('未登録をすべて選ぶ'),
+              child: Text(tr('未登録をすべて選ぶ', 'Select all new')),
             ),
             TextButton(
               onPressed: () => setState(_selected.clear),
-              child: const Text('選択を解除'),
+              child: Text(tr('選択を解除', 'Clear selection')),
             ),
           ],
         ),
       ),
       Expanded(
         child: _cards.isEmpty
-            ? const Center(child: Text('名刺がありません'))
+            ? Center(child: Text(tr('名刺がありません', 'No cards')))
             : ListView.builder(
                 itemCount: _cards.length,
                 itemBuilder: (_, i) {
@@ -199,7 +234,9 @@ class _ContactsRegisterScreenState extends State<ContactsRegisterScreen> {
                           : _selected.remove(c.id),
                     ),
                     controlAffinity: ListTileControlAffinity.leading,
-                    title: Text(c.name.isEmpty ? '(氏名なし)' : c.name),
+                    title: Text(
+                      c.name.isEmpty ? tr('(氏名なし)', '(No name)') : c.name,
+                    ),
                     subtitle: Text(
                       [
                         c.company,
@@ -207,7 +244,7 @@ class _ContactsRegisterScreenState extends State<ContactsRegisterScreen> {
                       ].where((s) => s.isNotEmpty).join('  '),
                     ),
                     secondary: c.contactRegistered
-                        ? const Chip(label: Text('登録済み'))
+                        ? Chip(label: Text(tr('登録済み', 'Added')))
                         : null,
                   );
                 },
@@ -225,7 +262,12 @@ class _ContactsRegisterScreenState extends State<ContactsRegisterScreen> {
                       _cards.where((c) => _selected.contains(c.id)).toList(),
                     ),
               icon: const Icon(Icons.person_add_alt),
-              label: Text('選んだ${_selected.length}件を電話帳に登録'),
+              label: Text(
+                tr(
+                  '選んだ${_selected.length}件を電話帳に登録',
+                  'Add ${_selected.length} selected to contacts',
+                ),
+              ),
             ),
           ),
         ),

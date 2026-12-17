@@ -6,6 +6,7 @@ import '../delete_dialog.dart';
 import '../duplicates.dart';
 import '../main.dart';
 import '../models.dart';
+import '../lang.dart';
 
 /// 重複している名刺を一覧し、選んだものを削除する。
 class DuplicatesScreen extends StatefulWidget {
@@ -41,14 +42,18 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
 
   Future<void> _deleteSelected() async {
     final n = _selected.length;
-    final r = await confirmDelete(context, title: '$n件を削除しますか？');
+    final r = await confirmDelete(
+      context,
+      title: tr('$n件を削除しますか？', 'Delete $n cards?'),
+    );
     if (r == null) return;
     for (final id in _selected.toList()) {
       await repo.delete(id, removeLocalImage: r.removeImage);
     }
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('$n件を削除しました')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(tr('$n件を削除しました', 'Deleted $n cards'))),
+    );
     _load();
   }
 
@@ -73,7 +78,7 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
             ),
     ),
     title: Text(
-      '${c.name.isEmpty ? '(氏名なし)' : c.name}${oldest ? '  ・最初に登録' : ''}',
+      '${c.name.isEmpty ? tr('(氏名なし)', '(No name)') : c.name}${oldest ? tr('  ・最初に登録', '  · first added') : ''}',
     ),
     subtitle: Text(
       [
@@ -90,17 +95,20 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
   Widget build(BuildContext context) {
     final groups = _groups;
     return Scaffold(
-      appBar: AppBar(title: const Text('重複した名刺')),
+      appBar: AppBar(title: Text(tr('重複した名刺', 'Duplicate cards'))),
       body: groups == null
           ? const Center(child: CircularProgressIndicator())
           : groups.isEmpty
-          ? const Center(child: Text('重複している名刺はありません'))
+          ? Center(child: Text(tr('重複している名刺はありません', 'No duplicate cards')))
           : ListView(
               children: [
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(16),
                   child: Text(
-                    'メール・電話番号、または氏名と会社名が同じ名刺を表示しています。チェックを入れたものが削除されます（初期状態は、最初に登録した1枚を残す選択です）。',
+                    tr(
+                      'メール・電話番号、または氏名と会社名が同じ名刺を表示しています。チェックを入れたものが削除されます（初期状態は、最初に登録した1枚を残す選択です）。',
+                      'Showing cards with the same email, phone number, or name and company. Checked cards will be deleted (by default, the first card added is kept).',
+                    ),
                   ),
                 ),
                 for (var i = 0; i < groups.length; i++) ...[
@@ -113,7 +121,10 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
                       vertical: 8,
                     ),
                     child: Text(
-                      '${i + 1}組目  ${groups[i].reasons.join('・')}（${groups[i].cards.length}枚）',
+                      tr(
+                        '${i + 1}組目  ${groups[i].reasons.join('・')}（${groups[i].cards.length}枚）',
+                        'Set ${i + 1}  ${groups[i].reasons.join(' · ')} (${groups[i].cards.length} cards)',
+                      ),
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                   ),
@@ -131,7 +142,12 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
                 child: FilledButton.icon(
                   onPressed: _selected.isEmpty ? null : _deleteSelected,
                   icon: const Icon(Icons.delete_outline),
-                  label: Text('選んだ${_selected.length}件を削除'),
+                  label: Text(
+                    tr(
+                      '選んだ${_selected.length}件を削除',
+                      'Delete ${_selected.length} selected',
+                    ),
+                  ),
                 ),
               ),
             ),

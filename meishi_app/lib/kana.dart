@@ -57,3 +57,31 @@ int compareByReading(BizCard a, BizCard b, {bool company = false}) {
       ? c
       : (company ? a.company : a.name).compareTo(company ? b.company : b.name);
 }
+
+/// 英語の表示で使う、アルファベットの索引（A〜Z と、それ以外の「#」）。
+const alphaRows = [
+  'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', //
+  'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
+];
+const rowOther = '#';
+
+String _sortText(BizCard c, bool company) => (company ? c.company : c.name)
+    .trim()
+    .replaceAllMapped(
+      RegExp(r'[Ａ-Ｚａ-ｚ０-９]'),
+      (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - 0xFEE0),
+    )
+    .toUpperCase();
+
+/// アルファベットの行（先頭の文字）。英字で始まらなければ「#」。
+String alphaRow(BizCard c, {bool company = false}) {
+  final t = _sortText(c, company);
+  return t.isNotEmpty && RegExp(r'^[A-Z]').hasMatch(t) ? t[0] : rowOther;
+}
+
+/// アルファベット順（空の名前は後ろ）。
+int compareAlpha(BizCard a, BizCard b, {bool company = false}) {
+  final ta = _sortText(a, company), tb = _sortText(b, company);
+  if (ta.isEmpty != tb.isEmpty) return ta.isEmpty ? 1 : -1;
+  return ta.compareTo(tb);
+}

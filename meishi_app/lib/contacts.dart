@@ -4,6 +4,7 @@ import 'auto_kana.dart';
 import 'kana.dart';
 import 'main.dart';
 import 'models.dart';
+import 'lang.dart';
 
 /// 氏名を（姓, 名）に分ける。空白があればそこで分ける。
 /// 日本語の名前で空白がないときは、文字数から推定する（姓2文字が最も多いため）。
@@ -56,14 +57,19 @@ Future<bool> prepareKana(BizCard c) async {
 /// （画面側が姓と名に分ける）。まとめて登録する方式は、姓と名を別々に渡す。
 Contact bizToContact(BizCard c, {bool forIntent = false}) {
   final nm = splitName(c.name);
-  // よみがな：空白があれば「姓 名」に分ける。なければ全体を姓のよみにする
-  final kp = c.nameKana.trim().split(RegExp(r'[\s　]+'));
+  final cjk = RegExp(r'[぀-ヿ一-鿿]').hasMatch(c.name);
+  // よみがな：空白があれば「姓 名」に分ける。なければ全体を姓のよみにする。
+  // 英語の表示では、よみがなを電話帳に入れない
+  final kp = (isJa ? c.nameKana : '').trim().split(RegExp(r'[\s　]+'));
   final kLast = kp.first;
   final kFirst = kp.length > 1 ? kp.sublist(1).join('') : '';
   return Contact(
     name: forIntent
         ? Name(
-            first: [nm.family, nm.given].where((e) => e.isNotEmpty).join(' '),
+            // 日本語の名前は「姓 名」、英字の名前は「名 姓」の順で渡す
+            first: (cjk ? [nm.family, nm.given] : [nm.given, nm.family])
+                .where((e) => e.isNotEmpty)
+                .join(' '),
             // 連絡先アプリが「姓 名」の順に受け取って、姓・名に分ける
             phoneticLast: kLast.isEmpty ? null : kLast,
             phoneticFirst: kFirst.isEmpty ? null : kFirst,
@@ -78,7 +84,7 @@ Contact bizToContact(BizCard c, {bool forIntent = false}) {
       if (c.company.isNotEmpty || c.title.isNotEmpty || c.department.isNotEmpty)
         Organization(
           name: c.company,
-          phoneticName: c.companyKana.isEmpty ? null : c.companyKana,
+          phoneticName: !isJa || c.companyKana.isEmpty ? null : c.companyKana,
           jobTitle: c.title,
           departmentName: c.department,
         ),
@@ -113,7 +119,12 @@ Future<int> registerCardsToContacts(
     PermissionType.readWrite,
   );
   if (st != PermissionStatus.granted && st != PermissionStatus.limited) {
-    throw StateError('電話帳の使用が許可されていません。端末の設定でこのアプリに連絡先の許可を与えてください。');
+    throw StateError(
+      tr(
+        '電話帳の使用が許可されていません。端末の設定でこのアプリに連絡先の許可を与えてください。',
+        'Access to contacts is not allowed. Please allow Contacts for this app in your device settings.',
+      ),
+    );
   }
   var done = 0;
   for (var i = 0; i < cards.length; i += 25) {

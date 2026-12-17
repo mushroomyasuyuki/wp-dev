@@ -26,6 +26,7 @@ import 'detail_screen.dart';
 import 'duplicates_screen.dart';
 import 'plan_screen.dart';
 import 'settings_screen.dart';
+import '../lang.dart';
 
 class ListScreen extends StatefulWidget {
   const ListScreen({super.key});
@@ -67,7 +68,8 @@ class _ListScreenState extends State<ListScreen> {
     final prefs = await SharedPreferences.getInstance();
     // 撮影中にアプリが終了していた場合は、起動した瞬間から「読み込み中」を出す
     if (prefs.getBool(_kCapturing) ?? false) {
-      if (mounted) setState(() => _busy = '撮影した名刺を読み込み中…');
+      if (mounted)
+        setState(() => _busy = tr('撮影した名刺を読み込み中…', 'Reading the card…'));
     }
     try {
       final r = await ImagePicker().retrieveLostData();
@@ -119,10 +121,22 @@ class _ListScreenState extends State<ListScreen> {
     var r = await repo.search(_q, from: from, to: to, groupId: _groupId);
     // 50音の行で絞り込み、行を選んでいるとき・50音順のときは読みの順に並べる
     if (_row != null) {
-      r = r.where((c) => gojuonRow(c, company: _byCompany) == _row).toList();
+      r = r
+          .where(
+            (c) =>
+                (isJa
+                    ? gojuonRow(c, company: _byCompany)
+                    : alphaRow(c, company: _byCompany)) ==
+                _row,
+          )
+          .toList();
     }
     if (_row != null || _sort50) {
-      r.sort((a, b) => compareByReading(a, b, company: _byCompany));
+      r.sort(
+        (a, b) => isJa
+            ? compareByReading(a, b, company: _byCompany)
+            : compareAlpha(a, b, company: _byCompany),
+      );
     }
     if (mounted) {
       setState(() {
@@ -140,8 +154,8 @@ class _ListScreenState extends State<ListScreen> {
       firstDate: DateTime(2000),
       lastDate: now,
       initialDateRange: _custom,
-      helpText: '下へスライドでカレンダー選択',
-      saveText: '決定',
+      helpText: tr('下へスライドでカレンダー選択', 'Swipe down to pick from calendar'),
+      saveText: tr('決定', 'OK'),
     );
     if (r == null) return;
     _custom = r;
@@ -180,17 +194,17 @@ class _ListScreenState extends State<ListScreen> {
         children: [
           item(
             Icons.photo_library_outlined,
-            '写真から読込\n（複数可）',
+            tr('写真から読込\n（複数可）', 'From photos\n(multiple OK)'),
             () => _capture(ImageSource.gallery),
           ),
           item(
             Icons.content_copy_outlined,
-            '重複を探す',
+            tr('重複を探す', 'Find\nduplicates'),
             () => _go(const DuplicatesScreen()),
           ),
           item(
             Icons.settings_outlined,
-            '設定',
+            tr('設定', 'Settings'),
             () => _go(const SettingsScreen()),
           ),
         ],
@@ -200,11 +214,17 @@ class _ListScreenState extends State<ListScreen> {
 
   /// 50音で探す：氏名・会社名のどちらの読みで探すかと、行（あ・か・さ…）を選ぶ。
   Widget _gojuonBar() {
-    final labels = [
-      'すべて',
-      ...gojuonRows.map((e) => e.$1),
-      rowAlnum,
-      rowUnknown,
+    // 先頭の null は「すべて」
+    final labels = <String?>[
+      null,
+      if (isJa) ...[
+        ...gojuonRows.map((e) => e.$1),
+        rowAlnum,
+        rowUnknown,
+      ] else ...[
+        ...alphaRows,
+        rowOther,
+      ],
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -214,17 +234,17 @@ class _ListScreenState extends State<ListScreen> {
           padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
           child: Row(
             children: [
-              const Padding(
-                padding: EdgeInsets.only(right: 8),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
                 child: Text(
-                  '50音',
-                  style: TextStyle(fontWeight: FontWeight.bold),
+                  tr('50音', 'A–Z'),
+                  style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: ChoiceChip(
-                  label: const Text('氏名'),
+                  label: Text(tr('氏名', 'Name')),
                   selected: !_byCompany,
                   onSelected: (_) {
                     _byCompany = false;
@@ -235,7 +255,7 @@ class _ListScreenState extends State<ListScreen> {
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: ChoiceChip(
-                  label: const Text('会社名'),
+                  label: Text(tr('会社名', 'Company')),
                   selected: _byCompany,
                   onSelected: (_) {
                     _byCompany = true;
@@ -244,7 +264,7 @@ class _ListScreenState extends State<ListScreen> {
                 ),
               ),
               FilterChip(
-                label: const Text('50音順に並べる'),
+                label: Text(tr('50音順に並べる', 'Sort A–Z')),
                 selected: _sort50,
                 onSelected: (v) {
                   _sort50 = v;
@@ -263,13 +283,13 @@ class _ListScreenState extends State<ListScreen> {
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: ChoiceChip(
-                    label: Text(l),
-                    tooltip: l == rowUnknown
+                    label: Text(l ?? tr(tr('すべて', 'All'), 'All')),
+                    tooltip: isJa && l == rowUnknown
                         ? '読みが分からない名刺（よみがなを入れると50音で探せます）'
                         : null,
-                    selected: l == 'すべて' ? _row == null : _row == l,
+                    selected: _row == l,
                     onSelected: (_) {
-                      _row = l == 'すべて' ? null : l;
+                      _row = l;
                       _reload();
                     },
                   ),
@@ -292,7 +312,7 @@ class _ListScreenState extends State<ListScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
-              label: const Text('すべて'),
+              label: Text(tr('すべて', 'All')),
               selected: _groupId == null,
               onSelected: (_) {
                 _groupId = null;
@@ -319,7 +339,7 @@ class _ListScreenState extends State<ListScreen> {
             ),
           ActionChip(
             avatar: const Icon(Icons.add, size: 18),
-            label: const Text('グループ'),
+            label: Text(tr('グループ', 'Group')),
             onPressed: () async {
               final n = await askGroupName(context);
               if (n == null) return;
@@ -341,14 +361,24 @@ class _ListScreenState extends State<ListScreen> {
     _picked.clear();
     await _reload();
     if (mounted)
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('$n枚をグループに入れました')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(tr('$n枚をグループに入れました', 'Added $n cards to the group')),
+        ),
+      );
   }
 
   /// 今のグループの名刺のアドレスに、BCC（非表示の宛先）でメールを作る。有料機能。
   Future<void> _mailGroup() async {
     if (!plan.isPro) {
-      _go(const PlanScreen(reason: 'グループへの一括メールは有料プランの機能です。'));
+      _go(
+        PlanScreen(
+          reason: tr(
+            'グループへの一括メールは有料プランの機能です。',
+            'Group email is a Pro plan feature.',
+          ),
+        ),
+      );
       return;
     }
     // 送るグループを選ぶ（今開いているグループがあれば、それを先頭に）
@@ -358,9 +388,12 @@ class _ListScreenState extends State<ListScreen> {
       await showDialog<void>(
         context: context,
         builder: (_) => AlertDialog(
-          title: const Text('グループがありません'),
-          content: const Text(
-            '一括メールは、グループごとに送ります。先に「＋ グループ」でグループを作り、名刺を入れてください。',
+          title: Text(tr('グループがありません', 'No groups')),
+          content: Text(
+            tr(
+              '一括メールは、グループごとに送ります。先に「＋ グループ」でグループを作り、名刺を入れてください。',
+              'Group email is sent per group. First create a group with "+ Group" and add cards to it.',
+            ),
           ),
           actions: [
             TextButton(
@@ -384,7 +417,7 @@ class _ListScreenState extends State<ListScreen> {
     final gid = await showDialog<int>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('どのグループにメールしますか？'),
+        title: Text(tr('どのグループにメールしますか？', 'Which group do you want to email?')),
         content: SizedBox(
           width: double.maxFinite,
           child: ListView(
@@ -394,7 +427,9 @@ class _ListScreenState extends State<ListScreen> {
                 ListTile(
                   leading: const Icon(Icons.folder_open_outlined),
                   title: Text(g.name),
-                  subtitle: Text('送れるアドレス ${counts[g.id]}件'),
+                  subtitle: Text(
+                    tr('送れるアドレス ${counts[g.id]}件', '${counts[g.id]} addresses'),
+                  ),
                   onTap: () => Navigator.pop(context, g.id),
                 ),
             ],
@@ -403,7 +438,7 @@ class _ListScreenState extends State<ListScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('やめる'),
+            child: Text(tr('やめる', 'Cancel')),
           ),
         ],
       ),
@@ -420,15 +455,21 @@ class _ListScreenState extends State<ListScreen> {
       await showDialog<void>(
         context: context,
         builder: (_) => AlertDialog(
-          title: const Text('送れるメールアドレスがありません'),
+          title: Text(tr('送れるメールアドレスがありません', 'No email addresses to send to')),
           content: SingleChildScrollView(
             child: Text(
               [
-                '「$name」には、正しい形式のメールアドレスが登録されていません。',
+                tr(
+                  '「$name」には、正しい形式のメールアドレスが登録されていません。',
+                  '"$name" has no valid email addresses.',
+                ),
                 '',
-                '宛先に入らない名刺：${excluded.length}件',
+                tr(
+                  '宛先に入らない名刺：${excluded.length}件',
+                  'Cards not included: ${excluded.length}',
+                ),
                 for (final e in excluded)
-                  '・${e.card.name.isEmpty ? (e.card.company.isEmpty ? '（名前なし）' : e.card.company) : e.card.name}：${e.reason}',
+                  '・${e.card.name.isEmpty ? (e.card.company.isEmpty ? tr('（名前なし）', '(No name)') : e.card.company) : e.card.name}${tr('：', ': ')}${e.reason}',
               ].join('\n'),
             ),
           ),
@@ -446,19 +487,27 @@ class _ListScreenState extends State<ListScreen> {
     final go = await showDialog<List<String>?>(
       context: context,
       builder: (_) => AlertDialog(
-        title: Text('「$name」にメール'),
+        title: Text(tr('「$name」にメール', 'Email "$name"')),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('${emails.length}件のアドレスを、BCC（非表示の宛先）に入れてメールを作ります。'),
+              Text(
+                tr(
+                  '${emails.length}件のアドレスを、BCC（非表示の宛先）に入れてメールを作ります。',
+                  'Creates an email with ${emails.length} addresses in BCC (hidden recipients).',
+                ),
+              ),
               if (excluded.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
                   errors > 0
-                      ? '宛先に入らない名刺：$errors件'
-                      : '同じアドレスをまとめた名刺：${excluded.length}件',
+                      ? tr('宛先に入らない名刺：$errors件', 'Cards not included: $errors')
+                      : tr(
+                          '同じアドレスをまとめた名刺：${excluded.length}件',
+                          'Cards sharing the same address: ${excluded.length}',
+                        ),
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     color: errors > 0 ? Colors.red : null,
@@ -468,18 +517,26 @@ class _ListScreenState extends State<ListScreen> {
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
-                      '・${e.card.name.isEmpty ? (e.card.company.isEmpty ? '（名前なし）' : e.card.company) : e.card.name}：${e.reason}',
+                      '・${e.card.name.isEmpty ? (e.card.company.isEmpty ? tr('（名前なし）', '(No name)') : e.card.company) : e.card.name}${tr('：', ': ')}${e.reason}',
                     ),
                   ),
                 if (errors > 0)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 4),
-                    child: Text('送りたい場合は、名刺を開いて「編集」でアドレスを直してください。'),
+                    child: Text(
+                      tr(
+                        '送りたい場合は、名刺を開いて「編集」でアドレスを直してください。',
+                        'To include them, open the card and fix the address with "Edit".',
+                      ),
+                    ),
                   ),
               ],
               const SizedBox(height: 12),
-              const Text(
-                '注意：読み取りの誤りが残っているアドレスも送られます。送る前に、名刺の内容を確認してください。広告・宣伝のメールは、相手の同意が必要な場合があります（特定電子メール法）。',
+              Text(
+                tr(
+                  '注意：読み取りの誤りが残っているアドレスも送られます。送る前に、名刺の内容を確認してください。広告・宣伝のメールは、相手の同意が必要な場合があります（特定電子メール法）。',
+                  'Note: addresses with recognition errors will also be used. Please check the cards before sending. Marketing emails may require the recipients\' consent under anti-spam laws (such as CAN-SPAM or GDPR).',
+                ),
                 style: TextStyle(color: Colors.orange),
               ),
               const SizedBox(height: 12),
@@ -489,8 +546,14 @@ class _ListScreenState extends State<ListScreen> {
                   leading: const Icon(Icons.mail_outline),
                   title: Text(
                     batches.length == 1
-                        ? 'メールを作成（${batches[i].length}件）'
-                        : '${i + 1}通目（${i * mailBatchSize + 1}〜${i * mailBatchSize + batches[i].length}件目）',
+                        ? tr(
+                            'メールを作成（${batches[i].length}件）',
+                            'Create email (${batches[i].length})',
+                          )
+                        : tr(
+                            '${i + 1}通目（${i * mailBatchSize + 1}〜${i * mailBatchSize + batches[i].length}件目）',
+                            'Email ${i + 1} (#${i * mailBatchSize + 1}–${i * mailBatchSize + batches[i].length})',
+                          ),
                   ),
                   onTap: () => Navigator.pop(context, batches[i]),
                 ),
@@ -500,7 +563,7 @@ class _ListScreenState extends State<ListScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('やめる'),
+            child: Text(tr('やめる', 'Cancel')),
           ),
         ],
       ),
@@ -508,15 +571,21 @@ class _ListScreenState extends State<ListScreen> {
     if (go == null) return;
     final ok = await launchUrl(bccMailUri(go));
     if (!ok && mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('メールアプリを開けませんでした')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(tr('メールアプリを開けませんでした', 'Could not open the email app')),
+        ),
+      );
     }
   }
 
   /// 選んだ名刺を、まとめて削除する。
   Future<void> _bulkDelete() async {
     final n = _picked.length;
-    final r = await confirmDelete(context, title: '選んだ$n枚の名刺を削除しますか？');
+    final r = await confirmDelete(
+      context,
+      title: tr('選んだ$n枚の名刺を削除しますか？', 'Delete $n selected cards?'),
+    );
     if (r == null) return;
     for (final id in _picked.toList()) {
       await repo.delete(id, removeLocalImage: r.removeImage);
@@ -524,8 +593,9 @@ class _ListScreenState extends State<ListScreen> {
     _picked.clear();
     await _reload();
     if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('$n枚を削除しました')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('$n枚を削除しました', 'Deleted $n cards'))),
+      );
     }
   }
 
@@ -555,10 +625,10 @@ class _ListScreenState extends State<ListScreen> {
       padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
       child: Row(
         children: [
-          chip('all', 'すべて'),
-          chip('today', '今日'),
-          chip('week', '過去1週間'),
-          chip('month', '過去1か月'),
+          chip('all', tr('すべて', 'All')),
+          chip('today', tr('今日', 'Today')),
+          chip('week', tr('過去1週間', 'Past week')),
+          chip('month', tr('過去1か月', 'Past month')),
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
@@ -566,7 +636,7 @@ class _ListScreenState extends State<ListScreen> {
               label: Text(
                 _period == 'custom' && c != null
                     ? '${_md(c.start)}〜${_md(c.end)}'
-                    : '日付を指定',
+                    : tr('日付を指定', 'Pick a date'),
               ),
               selected: _period == 'custom',
               onSelected: (_) => _pickRange(),
@@ -590,7 +660,15 @@ class _ListScreenState extends State<ListScreen> {
   /// 撮影（または写真の選択）→ 圧縮して外部に自動保存 → 文字認識 → 確認画面へ
   Future<void> _capture(ImageSource source) async {
     if (!plan.isPro && await repo.count() >= freeLimit) {
-      if (mounted) _go(const PlanScreen(reason: '無料版で登録できるのは$freeLimit枚までです。'));
+      if (mounted)
+        _go(
+          PlanScreen(
+            reason: tr(
+              '無料版で登録できるのは$freeLimit枚までです。',
+              'The free plan allows up to $freeLimit cards.',
+            ),
+          ),
+        );
       return;
     }
     if (!mounted) return;
@@ -653,7 +731,7 @@ class _ListScreenState extends State<ListScreen> {
       await showDialog<void>(
         context: context,
         builder: (_) => AlertDialog(
-          title: const Text('読み取りの結果'),
+          title: Text(tr('読み取りの結果', 'Recognition result')),
           content: SingleChildScrollView(child: SelectableText(problem)),
           actions: [
             TextButton(
@@ -672,7 +750,7 @@ class _ListScreenState extends State<ListScreen> {
   /// 写真1枚を、圧縮して保存し、文字を認識して、名刺の下書き（未保存）を作る。
   /// 問題があれば、その説明を一緒に返す。
   Future<(BizCard?, String?)> _build(XFile picked) async {
-    setState(() => _busy = '画像を保存中…');
+    setState(() => _busy = tr('画像を保存中…', 'Saving image…'));
     BizCard? card;
     String? problem;
     try {
@@ -692,10 +770,10 @@ class _ListScreenState extends State<ListScreen> {
             ) ??
             original;
       } catch (e) {
-        problem = '画像の圧縮に失敗: $e';
+        problem = tr('画像の圧縮に失敗: $e', 'Failed to compress image: $e');
       }
       final saved = await ExternalStore.save(big, name);
-      if (mounted) setState(() => _busy = '文字を認識中…');
+      if (mounted) setState(() => _busy = tr('文字を認識中…', 'Recognizing text…'));
       var thumbPath = '';
       try {
         final dir = Directory(
@@ -714,7 +792,7 @@ class _ListScreenState extends State<ListScreen> {
         );
         thumbPath = thumb.path;
       } catch (e) {
-        problem ??= '表示用画像の作成に失敗: $e';
+        problem ??= tr('表示用画像の作成に失敗: $e', 'Failed to create preview image: $e');
       }
       BizCard parsed = BizCard();
       try {
@@ -726,16 +804,19 @@ class _ListScreenState extends State<ListScreen> {
           },
         );
         if (parsed.rawText.isEmpty)
-          problem ??= '文字が見つかりませんでした（明るい場所で、名刺だけが大きく写るように撮ってください）';
+          problem ??= tr(
+            '文字が見つかりませんでした（明るい場所で、名刺だけが大きく写るように撮ってください）',
+            'No text found (shoot in a bright place so the card fills the frame)',
+          );
       } catch (e) {
-        problem ??= '文字認識に失敗: $e';
+        problem ??= tr('文字認識に失敗: $e', 'Text recognition failed: $e');
       }
       card = parsed
         ..imageUri = saved.uri
         ..imagePending = saved.pending
         ..thumbPath = thumbPath;
     } catch (e) {
-      problem = '処理に失敗: $e';
+      problem = tr('処理に失敗: $e', 'Processing failed: $e');
     }
     return (card, problem);
   }
@@ -757,18 +838,23 @@ class _ListScreenState extends State<ListScreen> {
     final go = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: Text('${files.length}枚をまとめて登録します'),
-        content: const Text(
-          'まとめて登録すると、誤認識した場合もそのまま一括登録されるのでご注意下さい。\n\n取り込み後に、一覧から開いて内容を確認・修正してください。',
+        title: Text(
+          tr('${files.length}枚をまとめて登録します', 'Add ${files.length} cards at once'),
+        ),
+        content: Text(
+          tr(
+            'まとめて登録すると、誤認識した場合もそのまま一括登録されるのでご注意下さい。\n\n取り込み後に、一覧から開いて内容を確認・修正してください。',
+            'Please note: when adding cards in bulk, any recognition errors will be saved as is.\n\nAfter importing, open each card from the list to check and correct it.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('やめる'),
+            child: Text(tr('やめる', 'Cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('登録する'),
+            child: Text(tr('登録する', 'Add')),
           ),
         ],
       ),
@@ -782,7 +868,14 @@ class _ListScreenState extends State<ListScreen> {
       final room = freeLimit - await repo.count();
       if (room <= 0) {
         if (mounted) {
-          _go(PlanScreen(reason: '無料版で登録できるのは$freeLimit枚までです。'));
+          _go(
+            PlanScreen(
+              reason: tr(
+                '無料版で登録できるのは$freeLimit枚までです。',
+                'The free plan allows up to $freeLimit cards.',
+              ),
+            ),
+          );
         }
         return;
       }
@@ -800,14 +893,23 @@ class _ListScreenState extends State<ListScreen> {
           if (_groupId != null) await repo.setGroups(id, {_groupId!});
           ok++;
         } catch (e) {
-          failed.add('${i + 1}枚目: 保存に失敗');
+          failed.add(tr('${i + 1}枚目: 保存に失敗', 'Photo ${i + 1}: failed to save'));
           await _discardFiles(card);
         }
       } else {
-        failed.add('${i + 1}枚目: ${problem ?? '文字が見つかりませんでした'}');
+        failed.add(
+          tr('${i + 1}枚目', 'Photo ${i + 1}') +
+              ': ${problem ?? tr('文字が見つかりませんでした', 'No text found')}',
+        );
         if (card != null) await _discardFiles(card);
       }
-      if (mounted) setState(() => _busy = '取り込み中…（${i + 1}/$limit枚）');
+      if (mounted)
+        setState(
+          () => _busy = tr(
+            '取り込み中…（${i + 1}/$limit枚）',
+            'Importing… (${i + 1}/$limit)',
+          ),
+        );
     }
     await _setCapturing(false);
     if (mounted) setState(() => _busy = null);
@@ -817,14 +919,22 @@ class _ListScreenState extends State<ListScreen> {
     await showDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('取り込みが終わりました'),
+        title: Text(tr('取り込みが終わりました', 'Import finished')),
         content: SingleChildScrollView(
           child: Text(
             [
-              '$ok枚を取り込みました。内容は、一覧から開いて確認・修正できます。',
-              if (failed.isNotEmpty) '\n読み取れなかった写真：\n${failed.join('\n')}',
+              tr(
+                '$ok枚を取り込みました。内容は、一覧から開いて確認・修正できます。',
+                'Imported $ok cards. Open them from the list to check and correct.',
+              ),
+              if (failed.isNotEmpty)
+                tr('\n読み取れなかった写真：\n', '\nPhotos that could not be read:\n') +
+                    failed.join('\n'),
               if (skipped > 0)
-                '\n無料版の上限（$freeLimit枚）のため、残り$skipped枚は取り込んでいません。',
+                tr(
+                  '\n無料版の上限（$freeLimit枚）のため、残り$skipped枚は取り込んでいません。',
+                  '\n$skipped cards were not imported because of the free plan limit ($freeLimit cards).',
+                ),
             ].join('\n'),
           ),
         ),
@@ -849,32 +959,39 @@ class _ListScreenState extends State<ListScreen> {
     appBar: AppBar(
       leading: _selecting
           ? IconButton(
-              tooltip: '選択をやめる',
+              tooltip: tr('選択をやめる', 'Stop selecting'),
               icon: const Icon(Icons.close),
               onPressed: () => setState(_picked.clear),
             )
           : null,
-      title: Text(_selecting ? '${_picked.length}枚を選択中' : '名刺まるっと'),
+      title: Text(
+        _selecting
+            ? tr('${_picked.length}枚を選択中', '${_picked.length} selected')
+            : appName,
+      ),
       actions: [
         if (!_selecting)
           TextButton.icon(
             onPressed: _mailGroup,
             icon: const Icon(Icons.mail_outline),
-            label: const Text('メール'),
+            label: Text(tr('メール', 'Email')),
           ),
         if (_selecting) ...[
           TextButton.icon(
             onPressed: _bulkAdd,
             icon: const Icon(Icons.folder_open_outlined),
-            label: const Text('グループに入れる'),
+            label: Text(tr('グループに入れる', 'Add to group')),
           ),
           TextButton.icon(
             onPressed: _bulkDelete,
             icon: const Icon(Icons.delete_outline),
-            label: const Text('削除'),
+            label: Text(tr('削除', 'Delete')),
           ),
           if (_groupId != null)
-            TextButton(onPressed: _bulkRemove, child: const Text('このグループから外す')),
+            TextButton(
+              onPressed: _bulkRemove,
+              child: Text(tr('このグループから外す', 'Remove from group')),
+            ),
         ],
       ],
       bottom: PreferredSize(
@@ -883,13 +1000,13 @@ class _ListScreenState extends State<ListScreen> {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
           child: SearchBar(
             controller: _searchCtl,
-            hintText: '氏名・会社名・メモで検索',
+            hintText: tr('氏名・会社名・メモで検索', 'Search name, company, notes'),
             leading: const Icon(Icons.search),
             // 文字があるときだけ✖を出し、押すと検索をクリアして全件に戻す
             trailing: [
               if (_q.isNotEmpty)
                 IconButton(
-                  tooltip: '検索をクリア',
+                  tooltip: tr('検索をクリア', 'Clear search'),
                   icon: const Icon(Icons.close),
                   onPressed: () {
                     _searchCtl.clear();
@@ -919,8 +1036,11 @@ class _ListScreenState extends State<ListScreen> {
                   ? Center(
                       child: Text(
                         _q.isEmpty && _period == 'all'
-                            ? '右下のボタンで名刺を撮影しましょう'
-                            : '条件に合う名刺がありません',
+                            ? tr(
+                                '右下のボタンで名刺を撮影しましょう',
+                                'Tap the button at the bottom right to scan a card',
+                              )
+                            : tr('条件に合う名刺がありません', 'No matching cards'),
                       ),
                     )
                   : ListView.separated(
@@ -942,7 +1062,9 @@ class _ListScreenState extends State<ListScreen> {
                                   child: Icon(Icons.check_circle),
                                 )
                               : _Thumb(c.thumbPath),
-                          title: Text(c.name.isEmpty ? '(氏名なし)' : c.name),
+                          title: Text(
+                            c.name.isEmpty ? tr('(氏名なし)', '(No name)') : c.name,
+                          ),
                           subtitle: Text(
                             [
                               c.company,
@@ -1007,7 +1129,7 @@ class _ListScreenState extends State<ListScreen> {
     floatingActionButton: FloatingActionButton.extended(
       onPressed: () => _capture(ImageSource.camera),
       icon: const Icon(Icons.photo_camera),
-      label: const Text('撮影'),
+      label: Text(tr('撮影', 'Scan')),
     ),
   );
 }

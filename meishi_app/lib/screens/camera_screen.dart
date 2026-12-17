@@ -5,6 +5,8 @@ import '../guide_crop.dart';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../lang.dart';
+
 /// 名刺サイズの枠つきカメラ。撮影した写真(XFile)を返す。
 /// 標準カメラが使えない場合は null を返し、呼び出し側が標準カメラに切り替える。
 class CameraScreen extends StatefulWidget {
@@ -34,7 +36,8 @@ class _CameraScreenState extends State<CameraScreen>
   Future<void> _init() async {
     try {
       final cams = await availableCameras();
-      if (cams.isEmpty) throw CameraException('none', 'カメラが見つかりません');
+      if (cams.isEmpty)
+        throw CameraException('none', tr('カメラが見つかりません', 'No camera found'));
       final back = cams.firstWhere(
         (c) => c.lensDirection == CameraLensDirection.back,
         orElse: () => cams.first,
@@ -55,11 +58,17 @@ class _CameraScreenState extends State<CameraScreen>
       if (mounted)
         setState(
           () => _error = e.code == 'CameraAccessDenied'
-              ? 'カメラの使用が許可されていません。'
-              : 'カメラを開けませんでした（${e.code}）。',
+              ? tr('カメラの使用が許可されていません。', 'Camera access is not allowed.')
+              : tr(
+                  'カメラを開けませんでした（${e.code}）。',
+                  'Could not open the camera (${e.code}).',
+                ),
         );
     } catch (e) {
-      if (mounted) setState(() => _error = 'カメラを開けませんでした。');
+      if (mounted)
+        setState(
+          () => _error = tr('カメラを開けませんでした。', 'Could not open the camera.'),
+        );
     }
   }
 
@@ -175,9 +184,9 @@ class _CameraScreenState extends State<CameraScreen>
                         left: 0,
                         right: 0,
                         top: _guideRect(size).top - 44,
-                        child: const IgnorePointer(
+                        child: IgnorePointer(
                           child: Text(
-                            '名刺を枠に合わせて撮影',
+                            tr('名刺を枠に合わせて撮影', 'Fit the card in the frame'),
                             textAlign: TextAlign.center,
                             style: TextStyle(color: Colors.white, fontSize: 16),
                           ),
@@ -190,7 +199,7 @@ class _CameraScreenState extends State<CameraScreen>
                             children: [
                               _topButton(
                                 Icons.close,
-                                '閉じる',
+                                tr('閉じる', 'Close'),
                                 () => Navigator.pop(context, false), // キャンセル
                               ),
                               const Spacer(),
@@ -198,12 +207,16 @@ class _CameraScreenState extends State<CameraScreen>
                                 _vertical
                                     ? Icons.crop_landscape
                                     : Icons.crop_portrait,
-                                _vertical ? '横向き名刺' : '縦向き名刺',
+                                _vertical
+                                    ? tr('横向き名刺', 'Landscape card')
+                                    : tr('縦向き名刺', 'Portrait card'),
                                 () => setState(() => _vertical = !_vertical),
                               ),
                               _topButton(
                                 _torch ? Icons.flash_on : Icons.flash_off,
-                                _torch ? 'ライト入' : 'ライト切',
+                                _torch
+                                    ? tr('ライト入', 'Light on')
+                                    : tr('ライト切', 'Light off'),
                                 _toggleTorch,
                                 color: _torch ? Colors.amber : Colors.white,
                               ),
@@ -243,8 +256,8 @@ class _CameraScreenState extends State<CameraScreen>
                                   ),
                                 ),
                                 const SizedBox(height: 4),
-                                const Text(
-                                  '撮影',
+                                Text(
+                                  tr('撮影', 'Shoot'),
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 13,
@@ -307,11 +320,11 @@ class _CameraScreenState extends State<CameraScreen>
           const SizedBox(height: 16),
           FilledButton(
             onPressed: () => Navigator.pop(context, null),
-            child: const Text('標準のカメラで撮る'),
+            child: Text(tr('標準のカメラで撮る', 'Use the standard camera')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('閉じる'),
+            child: Text(tr('閉じる', 'Close')),
           ),
         ],
       ),

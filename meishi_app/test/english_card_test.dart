@@ -95,4 +95,75 @@ void main() {
       expect(c.name, isEmpty);
     });
   });
+
+  group('英語の名刺（追加）', () {
+    test('「Vincent」「Principal」の inc を会社名にしない', () {
+      final c = parseCard(const [
+        OcrLine('Vincent Lee', 80, 10, 0),
+        OcrLine('Principal Engineer', 30, 60, 0),
+        OcrLine('Northwind Corporation', 40, 100, 0),
+      ]);
+      expect(c.name, 'Vincent Lee');
+      expect(c.title, 'Principal Engineer');
+      expect(c.company, 'Northwind Corporation');
+    });
+    test('Co-Founder は役職。Co., Ltd. は会社名', () {
+      final c = parseCard(const [
+        OcrLine('ABC Trading Co., Ltd.', 40, 10, 0),
+        OcrLine('Emily Clark', 80, 50, 0),
+        OcrLine('Co-Founder & CEO', 30, 120, 0),
+      ]);
+      expect(c.company, 'ABC Trading Co., Ltd.');
+      expect(c.name, 'Emily Clark');
+      expect(c.title, 'Co-Founder & CEO');
+    });
+    test('部署（Department）と役職（Vice President）', () {
+      final c = parseCard(const [
+        OcrLine('Robert Brown', 80, 10, 0),
+        OcrLine('Vice President', 30, 60, 0),
+        OcrLine('Marketing Department', 25, 90, 0),
+      ]);
+      expect(c.title, 'Vice President');
+      expect(c.department, 'Marketing Department');
+    });
+    test('英国の名刺：郵便番号・国名・電話', () {
+      final c = parseCard(const [
+        OcrLine('Oliver Taylor', 80, 10, 0),
+        OcrLine('Account Manager', 30, 60, 0),
+        OcrLine('Bright Path Consulting', 40, 100, 0),
+        OcrLine('10 Downing Street', 20, 150, 0),
+        OcrLine('London SW1A 2AA', 20, 175, 0),
+        OcrLine('United Kingdom', 20, 200, 0),
+        OcrLine('T: 020 7946 0958', 20, 230, 0),
+        OcrLine('M: +44 7700 900123', 20, 255, 0),
+      ]);
+      expect(c.name, 'Oliver Taylor');
+      expect(c.title, 'Account Manager');
+      expect(c.company, 'Bright Path Consulting');
+      expect(c.address, '10 Downing Street London SW1A 2AA United Kingdom');
+      expect(c.phone, '020 7946 0958');
+      expect(c.mobile, '+44 7700 900123');
+      expect(c.memo, isEmpty);
+    });
+    test('オーストラリアの名刺：州と郵便番号・(02) の電話', () {
+      final c = parseCard(const [
+        OcrLine('Chloe Wilson', 80, 10, 0),
+        OcrLine('Level 5, 100 George Street', 20, 100, 0),
+        OcrLine('Sydney NSW 2000', 20, 125, 0),
+        OcrLine('Ph (02) 9876 5432', 20, 150, 0),
+      ]);
+      expect(c.address, contains('Sydney NSW 2000'));
+      expect(c.phone, '(02) 9876 5432');
+    });
+    test('資格つき・小文字の語を含む氏名', () {
+      expect(
+        parseCard(const [OcrLine('Jane Doe, PhD', 80, 10, 0)]).name,
+        'Jane Doe, PhD',
+      );
+      expect(
+        parseCard(const [OcrLine('Anna van der Berg', 80, 10, 0)]).name,
+        'Anna van der Berg',
+      );
+    });
+  });
 }

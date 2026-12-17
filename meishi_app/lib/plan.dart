@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'lang.dart';
+
 const freeLimit = 30;
 const productIds = {'meishi_pro_monthly', 'meishi_pro_yearly'};
 
@@ -72,16 +74,16 @@ class PlanService extends ChangeNotifier {
         case PurchaseStatus.restored:
           _sawActive = true;
           await _setPro(true);
-          message = '有料プランが有効になりました';
+          message = tr('有料プランが有効になりました', 'Pro plan is now active');
           break;
         case PurchaseStatus.error:
-          message = '購入できませんでした';
+          message = tr('購入できませんでした', 'The purchase could not be completed');
           break;
         case PurchaseStatus.canceled:
-          message = '購入を取り消しました';
+          message = tr('購入を取り消しました', 'The purchase was canceled');
           break;
         case PurchaseStatus.pending:
-          message = '購入を処理しています…';
+          message = tr('購入を処理しています…', 'Processing your purchase…');
           break;
       }
       if (p.pendingCompletePurchase)

@@ -3,6 +3,7 @@ import 'package:jp_transliterate/jp_transliterate.dart';
 
 import 'kana.dart';
 import 'models.dart';
+import 'lang.dart';
 
 /// 漢字をひらがなに変換する関数。テストでは、端末の辞書の代わりの偽物に差し替える。
 typedef ToHiragana = Future<String> Function(String text);
@@ -119,16 +120,21 @@ Future<String> readingOfCompany(String company, {ToHiragana? convert}) async {
 
 /// 名刺のよみがなが空なら、氏名・会社名から作って入れる。変更したら true。
 /// 手で入れた値は変えない。
+/// 漢字・かなが入っているか（英字だけの名前には、よみがなを付けない）。
+bool hasJapanese(String s) => RegExp(r'[぀-ヿ一-鿿々〆]').hasMatch(s);
+
 Future<bool> fillKana(BizCard c) async {
   var changed = false;
-  if (c.nameKana.trim().isEmpty && c.name.trim().isNotEmpty) {
+  // 英語の表示では、よみがなを使わないので自動で付けない
+  if (!isJa) return false;
+  if (c.nameKana.trim().isEmpty && hasJapanese(c.name)) {
     final r = await readingOfName(c.name);
     if (r.isNotEmpty) {
       c.nameKana = r;
       changed = true;
     }
   }
-  if (c.companyKana.trim().isEmpty && c.company.trim().isNotEmpty) {
+  if (c.companyKana.trim().isEmpty && hasJapanese(c.company)) {
     final r = await readingOfCompany(c.company);
     if (r.isNotEmpty) {
       c.companyKana = r;

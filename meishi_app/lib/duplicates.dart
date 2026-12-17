@@ -1,4 +1,5 @@
 import 'models.dart';
+import 'lang.dart';
 
 /// 重複とみなす手がかり。メール、電話・携帯、氏名と会社名の組み合わせのどれかが一致したら重複。
 /// 氏名だけの一致（同姓同名）では重複にしない。
@@ -17,9 +18,9 @@ Set<String> duplicateKeys(BizCard c) {
 }
 
 String _reasonLabel(String key) => switch (key[0]) {
-  'e' => 'メールが同じ',
-  'p' => '電話番号が同じ',
-  _ => '氏名と会社名が同じ',
+  'e' => tr('メールが同じ', 'Same email'),
+  'p' => tr('電話番号が同じ', 'Same phone number'),
+  _ => tr('氏名と会社名が同じ', 'Same name and company'),
 };
 
 class DupGroup {

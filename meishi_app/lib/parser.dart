@@ -27,31 +27,65 @@ BizCard parseCard(List<OcrLine> lines) {
     r'(?<!\d)0\d{1,4}-\d{1,4}-\d{3,4}(?!\d)|(?<!\d)0\d{9,10}(?!\d)'
     r'|\+\d{1,3}[\s.\-]?\(?\d{1,4}\)?(?:[\s.\-]?\d{2,5}){2,4}'
     r'|(?<![\d\-])\(\d{3}\)\s?\d{3}[\s.\-]\d{4}(?!\d)'
-    r'|(?<![\d\-])\d{3}[\s.\-]\d{3}[\s.\-]\d{4}(?!\d)',
+    r'|(?<![\d\-])\d{3}[\s.\-]\d{3}[\s.\-]\d{4}(?!\d)'
+    // 英国・オーストラリアなど：020 7946 0958、0412 345 678、(02) 9876 5432
+    r'|(?<![\d\-])0\d{2,4}\s\d{3,4}\s\d{3,4}(?!\d)'
+    r'|(?<![\d\-])\(0\d{1,4}\)\s?\d{3,4}[\s\-]?\d{3,4}(?!\d)',
   );
   final reAddr = RegExp(
     r'〒|(?<!\d)\d{3}-\d{4}(?!\d)|北海道|東京都|京都府|大阪府|[^\s]{2,3}県',
   );
   // 英語の住所：「1600 Main Street」「Suite 200」「Washington, DC 20500」「P.O. Box 12」など
   final reAddrEn = RegExp(
-    r'^\d{1,6}\s+[A-Za-z0-9.\- ]+\s(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Way|Place|Pl|Court|Ct|Plaza|Parkway|Pkwy)\b'
+    r'^\d{1,6}[A-Za-z]?\s+[A-Za-z0-9.\- ]+\s(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Way|Place|Pl|Court|Ct|Plaza|Parkway|Pkwy|Highway|Hwy|Terrace|Tce|Circle|Cir|Square|Sq|Crescent|Cres|Close|Parade|Pde)\b'
     r'|\b[A-Z]{2}\s+\d{5}(?:-\d{4})?\b'
+    // 英国の郵便番号（SW1A 1AA）、カナダ（M5V 3L9）、オーストラリア（NSW 2000）
+    r'|\b[A-Z]{1,2}\d[A-Z\d]?\s\d[A-Z]{2}\b'
+    r'|\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b'
+    r'|\b(?:NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\s+\d{4}\b'
     r'|\b(?:Suite|Ste|Floor|Fl|Unit|Room)\s*\.?\s*#?\d+'
     r'|^P\.?O\.?\s*Box\s+\d+',
     caseSensitive: false,
   );
   final reBuild = RegExp(r'ビル|タワー|階|\d+F|センター|マンション|\d丁目|号室');
   final reCompany = RegExp(
-    r'株式会社|有限会社|合同会社|合資会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|社会福祉法人|医療法人|学校法人|特定非営利活動法人|NPO法人|\(株\)|（株）|㈱|㈲|事務所|法律事務所|組合|協会|銀行|信用金庫|病院|医院|クリニック|商店|製作所|研究所|大学|Inc\.?|Co\.|Ltd|Corp|LLC|GmbH',
+    r'株式会社|有限会社|合同会社|合資会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|社会福祉法人|医療法人|学校法人|特定非営利活動法人|NPO法人|\(株\)|（株）|㈱|㈲|事務所|法律事務所|組合|協会|銀行|信用金庫|病院|医院|クリニック|商店|製作所|研究所|大学',
     caseSensitive: false,
   );
   final reLegal = RegExp(
-    r'株式会社|有限会社|合同会社|合資会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|社会福祉法人|医療法人|学校法人|特定非営利活動法人|NPO法人|\(株\)|㈱|㈲|Inc\.?|Co\.|Ltd|Corp|LLC|GmbH',
+    r'株式会社|有限会社|合同会社|合資会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|社会福祉法人|医療法人|学校法人|特定非営利活動法人|NPO法人|\(株\)|㈱|㈲',
+    caseSensitive: false,
+  );
+  // 英語の会社名：単語として現れたときだけ（「Vincent」「Principal」の inc を会社名と誤らない）
+  final reLegalEn = RegExp(
+    r'\b(?:Inc|Incorporated|Corp|Corporation|Co|Company|Ltd|Limited|LLC|L\.L\.C|LLP|PLC|Pty|GmbH|B\.V|N\.V|K\.K)\b\.?(?!-)',
+    caseSensitive: false,
+  );
+  final reCompanyEn = RegExp(
+    r'\b(?:Bank|University|College|Hospital|Clinic|Institute|Foundation|Association|Law Firm|Holdings)\b',
+    caseSensitive: false,
+  );
+  // 会社名の候補（英語）：社名に多い語を含む行
+  final reNameTailEn = RegExp(
+    r'\b(?:Solutions|Technologies|Technology|Tech|Consulting|Group|Partners|Studios?|Design|Systems|Labs?|Media|Capital|Ventures|Industries|Enterprises|International|Services|Agency|Associates|Trading|Software|Logistics|Marketing|Realty|Properties)\b',
+    caseSensitive: false,
+  );
+  // 住所の最後の行に書かれる国名
+  final reCountry = RegExp(
+    r'^(?:USA|U\.S\.A\.?|United States(?: of America)?|United Kingdom|UK|Canada|Australia|New Zealand|Singapore|Ireland|Japan)$',
     caseSensitive: false,
   );
   var companyStrong = false;
   final reNameTail = RegExp(
     r'(商事|商会|工業|産業|建設|電機|電気|製作所|製造|不動産|システムズ|ホールディングス|グループ|カンパニー|コーポレーション|ジャパン|エンタープライズ|テクノロジー(?:ズ)?|ソリューションズ?|デザイン|エンジニアリング|ラボ|スタジオ|ワークス|クリエイション|サービシーズ?|ハウス|フーズ)$',
+  );
+  final reDeptEn = RegExp(
+    r'\b(?:Department|Dept|Division|Div)\b\.?',
+    caseSensitive: false,
+  );
+  final reTitleEn = RegExp(
+    r'\b(?:C[EOTFMI]O|COO|CHRO|CPO|Founder|Co-Founder|Owner|Partner|Principal|President|Vice President|VP|EVP|SVP|Chairman|Chairwoman|Chair|Director|Manager|Head of|Lead|Engineer|Developer|Designer|Consultant|Specialist|Analyst|Officer|Executive|Representative|Associate|Coordinator|Administrator|Architect|Attorney|Lawyer|Counsel|Accountant|Advisor|Adviser|Agent|Broker|Realtor|Professor|Supervisor|Assistant|Secretary|Treasurer|Editor|Producer|Scientist|Researcher|Technician|Strategist|Planner|Recruiter|Instructor|Teacher|Tutor|Pharmacist|Nurse|Esq)\b',
+    caseSensitive: false,
   );
   final reDept = RegExp(
     r'(部|課|室|センター|事業部|グループ|チーム)$|Division|Dept',
@@ -164,15 +198,19 @@ BizCard parseCard(List<OcrLine> lines) {
       lastWasAddress = true;
       continue;
     }
-    if (lastWasAddress && reBuild.hasMatch(t) && !reCompany.hasMatch(t)) {
+    if (lastWasAddress &&
+        ((reBuild.hasMatch(t) && !reCompany.hasMatch(t)) ||
+            reCountry.hasMatch(t))) {
       addr.add(t);
       continue;
     }
     lastWasAddress = false;
     final tc = t.replaceAll(RegExp(r'[\s　]+'), ''); // 「弁 理 士」のような字間の空白を無視して判定する
     // 7. 会社名
-    if (reCompany.hasMatch(tc)) {
-      final strong = reLegal.hasMatch(tc);
+    if (reCompany.hasMatch(tc) ||
+        reLegalEn.hasMatch(t) ||
+        reCompanyEn.hasMatch(t)) {
+      final strong = reLegal.hasMatch(tc) || reLegalEn.hasMatch(t);
       if (card.company.isEmpty || (strong && !companyStrong)) {
         // 「株式会社」などの法人格がある行を、「協会」「研究所」だけの行より優先する
         if (card.company.isNotEmpty) {
@@ -186,7 +224,13 @@ BizCard parseCard(List<OcrLine> lines) {
       continue;
     }
     // 9. 役職を先に判定（「部長」が部署判定に取られないように）
-    if (reTitle.hasMatch(tc) && tc.length <= 20) {
+    // 英語の部署（Sales Department など）は、役職の語を含んでいても部署にする
+    if (reDeptEn.hasMatch(t) && t.length <= 50 && card.department.isEmpty) {
+      card.department = t;
+      continue;
+    }
+    if ((reTitle.hasMatch(tc) && tc.length <= 20) ||
+        (reTitleEn.hasMatch(t) && t.length <= 45)) {
       if (card.title.isEmpty) {
         card.title = tc.length <= 6 ? tc : t;
       } else if (!card.title.contains(t) &&
@@ -232,14 +276,32 @@ BizCard parseCard(List<OcrLine> lines) {
         !reTitle.hasMatch(compact) &&
         !reDept.hasMatch(compact);
     // 英字の氏名：「John Smith」「Mary Ann Lee」「Dr. Taro Yamada」のような、頭が大文字の2〜4語
-    final words = trimStrayMarks(l.text).split(RegExp(r'\s+'));
+    // 「Jane Doe, PhD」の資格、「van」「de」などの小文字の語、「Jr.」「III」も氏名として認める
+    final core = trimStrayMarks(l.text).replaceFirst(
+      RegExp(r',\s*[A-Z][A-Za-z.]{1,6}(?:\s*,\s*[A-Z][A-Za-z.]{1,6})*$'),
+      '',
+    );
+    final words = core.split(RegExp(r'\s+'));
+    final capWords = words
+        .where((w) => RegExp(r"^(?:[A-Z][A-Za-z'\-]+\.?|[A-Z]\.)$").hasMatch(w))
+        .length;
     final enOk =
         words.length >= 2 &&
-        words.length <= 4 &&
+        words.length <= 5 &&
+        capWords >= 2 &&
         words.every(
-          (w) => RegExp(r"^(?:[A-Z][A-Za-z'\-]+\.?|[A-Z]\.)$").hasMatch(w),
+          (w) =>
+              RegExp(r"^(?:[A-Z][A-Za-z'\-]+\.?|[A-Z]\.)$").hasMatch(w) ||
+              RegExp(
+                r'^(?:van|von|de|da|del|della|der|den|di|du|la|le|bin|binti|al|Jr\.?|Sr\.?|II|III|IV)$',
+              ).hasMatch(w),
         ) &&
         !reCompany.hasMatch(l.text) &&
+        !reLegalEn.hasMatch(l.text) &&
+        !reCompanyEn.hasMatch(l.text) &&
+        !reNameTailEn.hasMatch(l.text) &&
+        !reDeptEn.hasMatch(l.text) &&
+        !reTitleEn.hasMatch(l.text) &&
         !reTitle.hasMatch(l.text);
     final ok = jaOk || enOk;
     if (ok && (best == null || l.height > best.height)) best = l;
@@ -291,6 +353,25 @@ BizCard parseCard(List<OcrLine> lines) {
           reNameTail.hasMatch(c) &&
           (top == null || l.top < top.top))
         top = l;
+    }
+    if (top != null) {
+      card.company = top.text;
+      rest.remove(top);
+    }
+  }
+  // 英語の名刺：社名に多い語（Solutions、Consulting など）を含む、いちばん上の行を会社名の候補にする
+  if (card.company.isEmpty) {
+    OcrLine? top;
+    for (final l in rest) {
+      final t = l.text.trim();
+      if (t.length >= 3 &&
+          reNameTailEn.hasMatch(t) &&
+          !RegExp(r'[0-9@]').hasMatch(t) &&
+          !reTitleEn.hasMatch(t) &&
+          !reDeptEn.hasMatch(t) &&
+          (top == null || l.top < top.top)) {
+        top = l;
+      }
     }
     if (top != null) {
       card.company = top.text;

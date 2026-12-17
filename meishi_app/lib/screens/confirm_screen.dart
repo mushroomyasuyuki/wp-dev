@@ -9,6 +9,7 @@ import '../duplicates.dart';
 import '../group_ui.dart';
 import '../kana.dart';
 import '../models.dart';
+import '../lang.dart';
 
 /// 読み取り結果の確認・修正。新規登録と編集の両方で使う。
 class ConfirmScreen extends StatefulWidget {
@@ -25,20 +26,25 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
   Set<int> _groupIds = {}; // この名刺が入るグループ
   List<CardGroup> _allGroups = [];
 
-  static const _fields = <(String, String, TextInputType, int)>[
-    ('name', '氏名', TextInputType.name, 1),
-    ('nameKana', 'よみがな', TextInputType.text, 1),
-    ('company', '会社名', TextInputType.text, 1),
-    ('companyKana', '会社名のよみがな', TextInputType.text, 1),
-    ('department', '部署', TextInputType.text, 1),
-    ('title', '役職', TextInputType.text, 1),
-    ('phone', '電話', TextInputType.phone, 1),
-    ('mobile', '携帯', TextInputType.phone, 1),
+  static List<(String, String, TextInputType, int)> get _fields => [
+    ('name', tr('氏名', 'Name'), TextInputType.name, 1),
+    ('nameKana', tr('よみがな', 'Name reading (kana)'), TextInputType.text, 1),
+    ('company', tr('会社名', 'Company'), TextInputType.text, 1),
+    (
+      'companyKana',
+      tr('会社名のよみがな', 'Company reading (kana)'),
+      TextInputType.text,
+      1,
+    ),
+    ('department', tr('部署', 'Department'), TextInputType.text, 1),
+    ('title', tr('役職', 'Title'), TextInputType.text, 1),
+    ('phone', tr('電話', 'Phone'), TextInputType.phone, 1),
+    ('mobile', tr('携帯', 'Mobile'), TextInputType.phone, 1),
     ('fax', 'FAX', TextInputType.phone, 1),
-    ('email', 'メール', TextInputType.emailAddress, 1),
-    ('address', '住所', TextInputType.streetAddress, 2),
-    ('url', 'Webサイト', TextInputType.url, 1),
-    ('memo', 'メモ', TextInputType.multiline, 4),
+    ('email', tr('メール', 'Email'), TextInputType.emailAddress, 1),
+    ('address', tr('住所', 'Address'), TextInputType.streetAddress, 2),
+    ('url', tr('Webサイト', 'Website'), TextInputType.url, 1),
+    ('memo', tr('メモ', 'Notes'), TextInputType.multiline, 4),
   ];
 
   String _get(String k) {
@@ -81,8 +87,15 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
     try {
       final name = _c['name']!.text.trim();
       final company = _c['company']!.text.trim();
-      final needName = !onlyEmpty || _c['nameKana']!.text.trim().isEmpty;
-      final needCompany = !onlyEmpty || _c['companyKana']!.text.trim().isEmpty;
+      // 英語の表示のときと、英字だけの名前には、よみがなを付けない
+      final needName =
+          isJa &&
+          hasJapanese(name) &&
+          (!onlyEmpty || _c['nameKana']!.text.trim().isEmpty);
+      final needCompany =
+          isJa &&
+          hasJapanese(company) &&
+          (!onlyEmpty || _c['companyKana']!.text.trim().isEmpty);
       final nk = needName ? await readingOfName(name) : null;
       final ck = needCompany ? await readingOfCompany(company) : null;
       if (!mounted) return;
@@ -163,18 +176,21 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
         final go = await showDialog<bool>(
           context: context,
           builder: (_) => AlertDialog(
-            title: const Text('同じ名刺が登録済みです'),
+            title: Text(tr('同じ名刺が登録済みです', 'This card is already saved')),
             content: Text(
-              '「${first.name.isEmpty ? '(氏名なし)' : first.name}」${first.company.isEmpty ? '' : '（${first.company}）'}と、メール・電話番号または氏名と会社名が同じです。それでも保存しますか？',
+              tr(
+                '「${first.name.isEmpty ? '(氏名なし)' : first.name}」${first.company.isEmpty ? '' : '（${first.company}）'}と、メール・電話番号または氏名と会社名が同じです。それでも保存しますか？',
+                '"${first.name.isEmpty ? '(No name)' : first.name}"${first.company.isEmpty ? '' : ' (${first.company})'} has the same email, phone number, or name and company. Save anyway?',
+              ),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('保存しない'),
+                child: Text(tr('保存しない', 'Don\'t save')),
               ),
               TextButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('それでも保存'),
+                child: Text(tr('それでも保存', 'Save anyway')),
               ),
             ],
           ),
@@ -195,8 +211,8 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
     final c = widget.card;
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isNew ? '確認・修正' : '編集'),
-        actions: [TextButton(onPressed: _save, child: const Text('保存'))],
+        title: Text(_isNew ? tr('確認・修正', 'Review') : tr('編集', 'Edit')),
+        actions: [TextButton(onPressed: _save, child: Text(tr('保存', 'Save')))],
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
@@ -212,10 +228,13 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
               ),
             ),
           if (_isNew && c.imagePending)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text(
-                '保存先フォルダが使えないため、画像はアプリ内に一時保存しました。設定でフォルダを選ぶと自動で移動します。',
+                tr(
+                  '保存先フォルダが使えないため、画像はアプリ内に一時保存しました。設定でフォルダを選ぶと自動で移動します。',
+                  'The save folder is unavailable, so the image was stored in the app for now. It will be moved automatically once you choose a folder in Settings.',
+                ),
                 style: TextStyle(color: Colors.orange),
               ),
             ),
@@ -225,18 +244,18 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
             child: InkWell(
               onTap: _editGroups,
               child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'グループ',
+                decoration: InputDecoration(
+                  labelText: tr('グループ', 'Groups'),
                   border: OutlineInputBorder(),
                   suffixIcon: Icon(Icons.arrow_drop_down),
                 ),
                 child: Text(
                   _groupIds.isEmpty
-                      ? 'なし（タップして選ぶ）'
+                      ? tr('なし（タップして選ぶ）', 'None (tap to choose)')
                       : _allGroups
                             .where((g) => _groupIds.contains(g.id))
                             .map((g) => g.name)
-                            .join('、'),
+                            .join(tr('、', ', ')),
                   style: TextStyle(
                     color: _groupIds.isEmpty ? Colors.grey : null,
                   ),
@@ -244,24 +263,26 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
               ),
             ),
           ),
-          for (final f in _fields) ...[
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: TextField(
-                controller: _c[f.$1],
-                keyboardType: f.$3,
-                minLines: f.$4 == 1 ? 1 : f.$4,
-                maxLines: f.$4 == 1 ? 1 : f.$4 + 2,
-                decoration: InputDecoration(
-                  labelText: f.$2,
-                  border: const OutlineInputBorder(),
+          // よみがなの欄は、日本語の表示のときだけ出す
+          for (final f in _fields)
+            if (isJa || !f.$1.endsWith('Kana')) ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: TextField(
+                  controller: _c[f.$1],
+                  keyboardType: f.$3,
+                  minLines: f.$4 == 1 ? 1 : f.$4,
+                  maxLines: f.$4 == 1 ? 1 : f.$4 + 2,
+                  decoration: InputDecoration(
+                    labelText: f.$2,
+                    border: const OutlineInputBorder(),
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
           if (c.rawText.isNotEmpty)
             ExpansionTile(
-              title: const Text('読み取った全文'),
+              title: Text(tr('読み取った全文', 'Full recognized text')),
               children: [
                 Padding(
                   padding: const EdgeInsets.all(12),

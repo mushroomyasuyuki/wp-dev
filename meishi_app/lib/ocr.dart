@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
 import 'parser.dart';
+import 'lang.dart';
 
 class _Ocr {
   final List<OcrLine> lines;
@@ -100,13 +101,13 @@ Future<BizCard> recognizeBestCard(
   final cards = <BizCard>[];
   void add(_Ocr o) => cards.add(parseCard(o.lines));
 
-  onStage?.call('文字を認識中…（1/3）');
+  onStage?.call(tr('文字を認識中…（1/3）', 'Recognizing text… (1/3)'));
   final first = await _recognize(imagePath);
   add(first);
 
   final tmp = await getTemporaryDirectory();
   try {
-    onStage?.call('画像を整えています…（2/3）');
+    onStage?.call(tr('画像を整えています…（2/3）', 'Enhancing image… (2/3)'));
     final small = await FlutterImageCompress.compressWithFile(
       imagePath,
       minWidth: 2200,
@@ -121,7 +122,9 @@ Future<BizCard> recognizeBestCard(
         final second = await _recognize(f.path);
         add(second);
 
-        onStage?.call('文字の範囲を拡大して認識中…（3/3）');
+        onStage?.call(
+          tr('文字の範囲を拡大して認識中…（3/3）', 'Zooming in on the text… (3/3)'),
+        );
         final box = second.box;
         if (box != null) {
           final cropped = await Isolate.run(() => cropForOcr(enhanced, box));

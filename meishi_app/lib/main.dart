@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'db.dart';
+import 'lang.dart';
 import 'plan.dart';
 import 'screens/list_screen.dart';
 import 'storage.dart';
@@ -29,6 +30,7 @@ Future<void> main() async {
       ),
     );
   });
+  await appLang.load();
   repo = await CardRepo.open();
   runApp(const MeishiApp());
   // 起動後に、未移動の画像の移動と契約状態の確認を行う
@@ -40,17 +42,24 @@ class MeishiApp extends StatelessWidget {
   const MeishiApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: '名刺まるっと',
-    debugShowCheckedModeBanner: false,
-    // 日付選択などの標準の部品を、日本語で表示する
-    locale: const Locale('ja', 'JP'),
-    supportedLocales: const [Locale('ja', 'JP')],
-    localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    theme: ThemeData(
-      colorSchemeSeed: const Color(0xFF1565C0),
-      useMaterial3: true,
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: appLang,
+    builder: (context, _) => MaterialApp(
+      // 言語を切り替えたら、画面を作り直す（一覧画面に戻る）
+      key: ValueKey(appLang.isJa),
+      title: appName,
+      debugShowCheckedModeBanner: false,
+      // 日付選択などの標準の部品も、表示中の言語にそろえる
+      locale: appLang.isJa
+          ? const Locale('ja', 'JP')
+          : const Locale('en', 'US'),
+      supportedLocales: const [Locale('ja', 'JP'), Locale('en', 'US')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      theme: ThemeData(
+        colorSchemeSeed: const Color(0xFF1565C0),
+        useMaterial3: true,
+      ),
+      home: const ListScreen(),
     ),
-    home: const ListScreen(),
   );
 }

@@ -1,4 +1,5 @@
 import 'models.dart';
+import 'lang.dart';
 
 /// 1通のBCCに入れる最大件数（30件ずつ）。多すぎると、メールアプリが開けない・迷惑メール扱いされることがあるため分ける。
 const mailBatchSize = 30;
@@ -24,7 +25,8 @@ List<String> collectEmails(List<BizCard> cards) {
 int countWithoutEmail(List<BizCard> cards) =>
     excludedCards(cards).where((e) => e.reason != duplicateReason).length;
 
-const duplicateReason = 'ほかの名刺と同じアドレス（1通にまとめます）';
+String get duplicateReason =>
+    tr('ほかの名刺と同じアドレス（1通にまとめます）', 'Same address as another card (sent once)');
 
 /// 宛先に入らない名刺と、その理由。画面で「誰が、なぜ入らないか」を見せるため。
 List<({BizCard card, String reason})> excludedCards(List<BizCard> cards) {
@@ -33,9 +35,12 @@ List<({BizCard card, String reason})> excludedCards(List<BizCard> cards) {
   for (final c in cards) {
     final e = c.email.trim();
     if (e.isEmpty) {
-      out.add((card: c, reason: 'メールアドレスがありません'));
+      out.add((card: c, reason: tr('メールアドレスがありません', 'No email address')));
     } else if (!_reMail.hasMatch(e)) {
-      out.add((card: c, reason: 'アドレスの形式が正しくありません（$e）'));
+      out.add((
+        card: c,
+        reason: tr('アドレスの形式が正しくありません（$e）', 'Invalid email address ($e)'),
+      ));
     } else if (!seen.add(e.toLowerCase())) {
       out.add((card: c, reason: duplicateReason));
     }

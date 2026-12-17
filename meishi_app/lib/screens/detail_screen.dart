@@ -12,6 +12,7 @@ import '../main.dart';
 import '../models.dart';
 import 'confirm_screen.dart';
 import 'plan_screen.dart';
+import '../lang.dart';
 
 class DetailScreen extends StatefulWidget {
   const DetailScreen({super.key, required this.id});
@@ -55,8 +56,9 @@ class _DetailScreenState extends State<DetailScreen> {
           mode: LaunchMode.externalApplication,
         ) &&
         mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('開けませんでした')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(tr('開けませんでした', 'Could not open'))));
     }
   }
 
@@ -69,7 +71,10 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   Future<void> _delete() async {
-    final r = await confirmDelete(context, title: 'この名刺を削除しますか？');
+    final r = await confirmDelete(
+      context,
+      title: tr('この名刺を削除しますか？', 'Delete this card?'),
+    );
     if (r == null) return;
     await repo.delete(widget.id, removeLocalImage: r.removeImage);
     if (mounted) Navigator.pop(context);
@@ -81,7 +86,12 @@ class _DetailScreenState extends State<DetailScreen> {
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (_) => const PlanScreen(reason: '連絡先への登録は有料プランの機能です。'),
+          builder: (_) => PlanScreen(
+            reason: tr(
+              '連絡先への登録は有料プランの機能です。',
+              'Adding to contacts is a Pro plan feature.',
+            ),
+          ),
         ),
       );
       return;
@@ -121,17 +131,17 @@ class _DetailScreenState extends State<DetailScreen> {
           );
     return Scaffold(
       appBar: AppBar(
-        title: Text(c.name.isEmpty ? '名刺' : c.name),
+        title: Text(c.name.isEmpty ? tr('名刺', 'Card') : c.name),
         actions: [
           TextButton.icon(
             onPressed: _edit,
             icon: const Icon(Icons.edit_outlined),
-            label: const Text('編集'),
+            label: Text(tr('編集', 'Edit')),
           ),
           TextButton.icon(
             onPressed: _delete,
             icon: const Icon(Icons.delete_outline),
-            label: const Text('削除'),
+            label: Text(tr('削除', 'Delete')),
           ),
           const SizedBox(width: 4),
         ],
@@ -145,47 +155,61 @@ class _DetailScreenState extends State<DetailScreen> {
                 child: Image.file(
                   File(c.thumbPath),
                   fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const Padding(
-                    padding: EdgeInsets.all(12),
+                  errorBuilder: (_, _, _) => Padding(
+                    padding: const EdgeInsets.all(12),
                     child: Text(
-                      '画像がありません（サムネイル画像が削除されています）',
-                      style: TextStyle(color: Colors.grey),
+                      tr(
+                        '画像がありません（サムネイル画像が削除されています）',
+                        'No image (the thumbnail was deleted)',
+                      ),
+                      style: const TextStyle(color: Colors.grey),
                     ),
                   ),
                 ),
               ),
             ),
-          row(Icons.badge_outlined, 'よみがな', c.nameKana),
-          row(Icons.business, '会社名', c.company),
-          row(Icons.abc, '会社名のよみがな', c.companyKana),
-          row(Icons.groups_outlined, '部署', c.department),
-          row(Icons.work_outline, '役職', c.title),
-          row(Icons.phone, '電話', c.phone, url: 'tel:${c.phone}'),
-          row(Icons.smartphone, '携帯', c.mobile, url: 'tel:${c.mobile}'),
+          if (isJa)
+            row(Icons.badge_outlined, tr('よみがな', 'Name reading'), c.nameKana),
+          row(Icons.business, tr('会社名', 'Company'), c.company),
+          if (isJa)
+            row(Icons.abc, tr('会社名のよみがな', 'Company reading'), c.companyKana),
+          row(Icons.groups_outlined, tr('部署', 'Department'), c.department),
+          row(Icons.work_outline, tr('役職', 'Title'), c.title),
+          row(Icons.phone, tr('電話', 'Phone'), c.phone, url: 'tel:${c.phone}'),
+          row(
+            Icons.smartphone,
+            tr('携帯', 'Mobile'),
+            c.mobile,
+            url: 'tel:${c.mobile}',
+          ),
           row(Icons.print_outlined, 'FAX', c.fax),
           row(
             Icons.mail_outline,
-            'メール',
+            tr('メール', 'Email'),
             c.email,
             url: Uri(scheme: 'mailto', path: c.email).toString(),
           ),
           row(
             Icons.place_outlined,
-            '住所',
+            tr('住所', 'Address'),
             c.address,
             url: 'https://maps.google.com/?q=${Uri.encodeComponent(c.address)}',
           ),
           row(
             Icons.language,
-            'Webサイト',
+            tr('Webサイト', 'Website'),
             c.url,
             url: c.url.startsWith('http') ? c.url : 'https://${c.url}',
           ),
-          row(Icons.notes, 'メモ', c.memo),
+          row(Icons.notes, tr('メモ', 'Notes'), c.memo),
           ListTile(
             leading: const Icon(Icons.folder_open_outlined),
-            title: Text(_groupNames.isEmpty ? 'なし' : _groupNames.join('、')),
-            subtitle: const Text('グループ（タップして変更）'),
+            title: Text(
+              _groupNames.isEmpty
+                  ? tr('なし', 'None')
+                  : _groupNames.join(tr('、', ', ')),
+            ),
+            subtitle: Text(tr('グループ（タップして変更）', 'Groups (tap to change)')),
             onTap: () async {
               final r = await pickGroups(context, _groupIds);
               if (r == null) return;
@@ -201,8 +225,10 @@ class _DetailScreenState extends State<DetailScreen> {
               icon: const Icon(Icons.person_add_alt),
               label: Text(
                 c.contactRegistered
-                    ? '連絡先に登録済み（もう一度登録）'
-                    : (plan.isPro ? '連絡先に登録' : '連絡先に登録（有料）'),
+                    ? tr('連絡先に登録済み（もう一度登録）', 'Added to contacts (add again)')
+                    : (plan.isPro
+                          ? tr('連絡先に登録', 'Add to contacts')
+                          : tr('連絡先に登録（有料）', 'Add to contacts (Pro)')),
               ),
             ),
           ),
