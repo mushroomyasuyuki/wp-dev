@@ -1,0 +1,56 @@
+Marutto Privacy Policy
+
+Established: November 30, 2026
+Last updated: December 17, 2026
+
+Developer: Mush Office (Representative: Yasuyuki Sato)
+Contact: yasu@mush-office.com
+
+This Privacy Policy explains how Mush Office ("we", "us") handles information in the smartphone app "Marutto" (Japanese name: 名刺まるっと; the "App").
+
+1. Our basic approach
+The App handles business card information only on your device. We do not collect the card information or images you save, and they are never sent to our servers. For how device backups are handled, see "5. Data storage and deletion".
+
+2. Information the App handles and why
+[Table]
+Information | Purpose | Where it is stored
+Business card images (photos you take or choose) | Text recognition and displaying cards | On your device (small preview images) and in an external storage folder you choose (such as an SD card)
+Information printed on cards (name, company, department, title, phone numbers, email address, address, website, notes, etc.) | Listing, searching and displaying cards; CSV export and import; adding to your contacts | A database on your device
+
+- Camera: used only to take photos of business cards.
+- Text recognition: performed on your device using Google's text recognition (ML Kit), without an internet connection. Card images and text are not sent outside your device for text recognition.
+- Contacts: used only when you choose "Add to contacts", to add card information as new contacts. The App does not read, store or send your existing contacts.
+- Email (group email): when you use this feature, the App passes the email addresses of the cards in the group you choose to your device's email app as recipients (BCC). You write and send the email yourself in the email app you choose. We never send emails or receive email addresses.
+- Purchases: the Pro plan (subscription) is paid through Google Play. We do not receive your payment information, such as credit card details. The App communicates with Google Play to check your subscription status.
+
+3. Sharing with third parties and sending data outside your device
+We do not share your card information or images with third parties, and we do not send them outside your device.
+However, services provided by Google (such as Google Play, Google Play services and ML Kit) may process information such as your device and OS type and error information to operate and improve their services, in accordance with Google's privacy policy. For details, see the Google Privacy Policy (https://policies.google.com/privacy).
+
+4. Advertising and analytics
+The App contains no advertising and no analytics or tracking tools. We do not sell or share your personal information.
+
+5. Data storage and deletion
+- Card data is stored on your device. When you uninstall the App, the data on your device (the database and preview images) is deleted.
+- If you have turned on your device's backup feature (such as Android Auto Backup), the App's data (database, settings and preview images) may be included in the backup in your own Google account. This backup is stored by Google in your own account; we do not receive it and cannot see it. You can change or delete backups in your device settings or Google account settings.
+- Images and CSV files saved to the external storage folder you chose remain after you uninstall the App. Please delete them yourself if you no longer need them.
+- You can delete cards and thumbnail images within the App.
+- Because we do not hold any data from your device, we cannot restore your data if your device is broken or lost. We recommend backing up your cards with CSV export.
+
+6. Your rights
+Depending on where you live (for example, in the European Union, the United Kingdom or California), you may have rights to access, correct or delete your personal information. Because all card information is stored only on your device and we do not collect it, you can view, edit and delete it directly in the App at any time. If you have any questions, please contact us using the details below.
+
+7. Personal information of others on business cards
+Business cards contain other people's personal information. Please handle it responsibly and in accordance with the privacy and data protection laws that apply to you.
+
+8. Children
+The App is not directed at children, and we do not knowingly collect personal information from children.
+
+9. Changes to this policy
+We may update this policy as needed. Any changes will be posted on this page.
+
+10. Contact
+Mush Office (Representative: Yasuyuki Sato)
+Email: yasu@mush-office.com
+
+This English version is a translation of the Japanese privacy policy (https://mush-office.com/meishi-marutto-privacy/). If there is any difference between the two, the Japanese version prevails.
