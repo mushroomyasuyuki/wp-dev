@@ -13,7 +13,7 @@ import 'shift_type_editor.dart';
 import 'store_edit_screen.dart';
 import 'past_periods_screen.dart';
 
-const appVersion = '0.11.1';
+const appVersion = '0.11.2';
 
 /// S14 設定。
 class SettingsScreen extends StatelessWidget {

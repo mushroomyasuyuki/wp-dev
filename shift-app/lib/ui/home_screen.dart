@@ -118,7 +118,7 @@ class HomeScreen extends StatelessWidget {
               child: Column(
                 children: [
                   _link('勤怠（打刻の記録）', '${state.data.records.where((r) => r.outAt == null).length}人出勤中', () => go(const AttendanceScreen())),
-                  if (!past) _link('希望の入力', '$submitted / ${active.length}名', () => go(const AvailabilityScreen())),
+                  if (!past) _link('シフト希望の入力', '$submitted / ${active.length}名', () => go(const AvailabilityScreen())),
                   _link('スタッフと条件', '${active.length}名', () => go(const StaffScreen())),
                   _link('必要人数', '曜日・日ごと', () => go(const RequirementsScreen()), last: true),
                 ],

@@ -28,7 +28,7 @@ class AvailabilityScreen extends StatelessWidget {
             if (p.status == PeriodStatus.published)
               const Padding(padding: EdgeInsets.only(bottom: 12), child: Notice('この月は確定済みです。希望を変えても、確定したシフトは変わりません。')),
             _ServerPanel(period: p),
-            const Text('スタッフを選んで、出られる日を入力します。', style: TextStyle(fontSize: 13, color: C.muted)),
+            const Text('スタッフを選んでシフト希望を代理入力します。', style: TextStyle(fontSize: 16, color: C.ink)),
             const SizedBox(height: 12),
             for (final s in staff)
               Padding(
